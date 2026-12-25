@@ -1,5 +1,8 @@
 // Touch: left half is a floating joystick, right half looks around.
-// Keyboard and mouse: WASD, Shift to walk, Space to jump, C to crouch, E to act, 1-4 for pockets or traps.
+// Keyboard: WASD, Shift to walk, Space to jump, C to crouch, E to act, 1-4 for pockets or traps.
+// Mouse: left button acts, right button walks slowly, wheel goes through the pockets.
+
+import { WHEEL } from '../shared/sim.ts'
 
 const STICK = 56
 
@@ -16,6 +19,8 @@ export class Controls {
   private jumpDown = false
   private jumpPulse = false
   private pocketTap = -1
+  private slow = false
+  private rolled = 0
   private keys = new Set<string>()
   private base = document.createElement('div')
   private knob = document.createElement('div')
@@ -40,6 +45,14 @@ export class Controls {
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyE') this.press(false); if (e.code === 'Space') this.jump(false) })
     addEventListener('blur', () => this.reset())
     document.addEventListener('visibilitychange', () => this.reset())
+    layer.addEventListener('mousedown', (e) => this.click(e))
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.press(false); if (e.button === 2) this.slow = false })
+    addEventListener('contextmenu', (e) => { if (document.pointerLockElement) e.preventDefault() })
+    addEventListener('wheel', (e) => {
+      if (document.pointerLockElement !== layer || !e.deltaY || e.timeStamp - this.rolled < 110) return
+      this.rolled = e.timeStamp
+      this.pocketTap = e.deltaY > 0 ? WHEEL.next : WHEEL.prev
+    }, { passive: true })
     // iOS: no pinch zoom, no long-press menu while playing.
     document.addEventListener('gesturestart', (e) => e.preventDefault())
     layer.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -50,14 +63,14 @@ export class Controls {
   /** Jumping also stands you up, otherwise the button would seem dead while crouched. */
   jump(on: boolean) { if (on) { this.jumpPulse = true; this.crouch = false } this.jumpDown = on }
   pocket(i: number) { this.pocketTap = i }
-  reset() { this.keys.clear(); this.useDown = this.jumpDown = false; this.stick.id = this.look.id = -1; this.stick.dx = this.stick.dy = 0; this.draw() }
+  reset() { this.keys.clear(); this.useDown = this.jumpDown = this.slow = false; this.stick.id = this.look.id = -1; this.stick.dx = this.stick.dy = 0; this.draw() }
 
   /** Reads the state for one tick. Short taps are never lost between ticks. */
   read(): { x: number; y: number; use: boolean; jump: boolean; pocket: number } {
     let x = this.stick.dx / STICK, y = -this.stick.dy / STICK
     const k = this.keys
     const kx = Number(k.has('KeyD')) - Number(k.has('KeyA')), ky = Number(k.has('KeyW')) - Number(k.has('KeyS'))
-    if (kx || ky) { const s = (k.has('ShiftLeft') ? 0.6 : 1) / Math.hypot(kx, ky); x = kx * s; y = ky * s }
+    if (kx || ky) { const s = (k.has('ShiftLeft') || k.has('ShiftRight') || this.slow ? 0.6 : 1) / Math.hypot(kx, ky); x = kx * s; y = ky * s }
     const out = { x, y, use: this.useDown || this.usePulse, jump: this.jumpDown || this.jumpPulse, pocket: this.pocketTap }
     this.usePulse = this.jumpPulse = false
     this.pocketTap = -1
@@ -65,12 +78,19 @@ export class Controls {
   }
 
   private down(e: PointerEvent) {
-    if (e.pointerType === 'mouse') { this.taps++; this.layer.requestPointerLock?.(); return }
+    if (e.pointerType === 'mouse') return // handled by mousedown, which also reports a second button
     this.layer.setPointerCapture(e.pointerId)
     if (e.clientX < innerWidth * 0.45 && this.stick.id < 0) {
       this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 }
       this.draw()
     } else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, at: e.timeStamp }
+  }
+
+  /** The first click only takes hold of the mouse. After that clicks belong to the game. */
+  private click(e: MouseEvent) {
+    if (document.pointerLockElement !== this.layer) { this.layer.requestPointerLock?.(); return }
+    if (e.button === 0) { this.taps++; this.press(true) }
+    if (e.button === 2) this.slow = true
   }
 
   private move(e: PointerEvent) {

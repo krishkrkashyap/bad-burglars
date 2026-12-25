@@ -1,7 +1,7 @@
 import '@fontsource/lilita-one'
 import * as THREE from 'three'
 import { C } from '../shared/constants.ts'
-import { HOUSE, groundAt, type Body, type Doors } from '../shared/house.ts'
+import { houseOf, type Body, type House } from '../shared/house.ts'
 import { moveBurglar, moveGiant, type Input, type Snap, type SnapPlayer } from '../shared/sim.ts'
 import { Burglars, Cat, Kid, LootPile, Props } from './actors.ts'
 import { Controls } from './input.ts'
@@ -16,14 +16,24 @@ const canvas = document.getElementById('view') as HTMLCanvasElement
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: devicePixelRatio < 2, powerPreference: 'high-performance' })
 const scene = new THREE.Scene()
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 80)
-const world = buildWorld()
 const burglars = new Burglars()
 const kid = new Kid()
 const cat = new Cat()
 const pile = new LootPile()
-const props = new Props()
-buildLights(scene)
-scene.add(world.group, burglars.group, kid.group, cat.group, pile.group, props.group)
+const lamps = buildLights(scene)
+scene.add(burglars.group, kid.group, cat.group, pile.group)
+
+/** The house on screen. Rebuilt when the host picks another one. */
+let house: House, world: ReturnType<typeof buildWorld>, props: Props
+function moveInto(next: House) {
+  if (house === next) return
+  if (house) { scene.remove(world.group, props.group); world.dispose(); props.dispose() }
+  house = next
+  world = buildWorld(next)
+  props = new Props(next)
+  scene.add(world.group, props.group)
+}
+moveInto(houseOf('cottage'))
 // A faint lantern on the camera keeps dark corners readable on dim phone screens.
 const lantern = new THREE.PointLight('#ffe2b0', 5, 11, 1.1)
 lantern.position.set(0, 0.9, 1.4)
@@ -50,24 +60,23 @@ const ui = new UI(net, controls, sound, voice)
 
 let seq = 0
 let pending: Input[] = []
-let pos: Body = { ...HOUSE.spawn, y: 0, vy: 0 }
+let pos: Body = { x: 0, z: 0, y: 0, vy: 0 }
 let prev = pos
 let slip = { x: 0, y: 0, z: 0 } // leftover correction, faded out so fixes are not seen as jumps
 let snap: Snap | null = null
 
 const myLoot = () => (snap && snap.me.held !== null ? net.loot.find((o) => o.id === snap!.me.held) : undefined)
-const doorsNow = (): Doors => ({ open: snap?.doors ?? HOUSE.doors.map(() => false), extra: !!net.info?.extra })
 /** Only these two walk around on their own. Everyone else sits still or watches. */
 const canMove = (s: Snap) => (s.me.status === 'free' && s.me.hole === null) || s.me.status === 'kid'
 
 function predict(from: Body, i: Input, s: Snap): Body {
-  if (s.me.status === 'kid') return s.me.mul ? { ...moveGiant(from, i, s.me.tired, doorsNow().extra, C.tick), y: 0, vy: 0 } : from
-  return moveBurglar(from, i, myLoot(), s.me.mul, doorsNow(), C.tick)
+  if (s.me.status === 'kid') return s.me.mul ? { ...moveGiant(from, i, s.me.tired, house, C.tick), y: 0, vy: 0 } : from
+  return moveBurglar(from, i, myLoot(), s.me.mul, house, s.doors, C.tick)
 }
 
 net.onSnap = (s) => {
   const jumped = !snap || snap.phase !== s.phase || snap.me.status !== s.me.status || snap.me.hole !== s.me.hole
-  if (s.me.hole !== null && snap?.me.hole !== s.me.hole) { const h = HOUSE.holes[s.me.hole]; controls.yaw = Math.atan2(h.dx, h.dz); controls.pitch = 0.1 }
+  if (s.me.hole !== null && snap?.me.hole !== s.me.hole) { controls.yaw = house.holes[s.me.hole].dz > 0 ? 0 : Math.PI; controls.pitch = 0.1 }
   snap = s
   pending = pending.filter((i) => i.seq > s.ack)
   const before = pos
@@ -120,6 +129,7 @@ function between(now: number): { players: SnapPlayer[]; kid: Snap['kid']; cat: S
 // ---- Events ----
 
 const nameOf = (id?: string) => net.info?.players.find((p) => p.id === id)?.name ?? 'Someone'
+const TOUCH = matchMedia('(pointer: coarse)').matches
 const LOUD = ['smash', 'spill', 'tumble', 'crash', 'snap', 'box', 'bell', 'rattle', 'shove']
 function events() {
   const you = net.info?.you
@@ -138,6 +148,8 @@ function events() {
     if (e.k === 'smash' || e.k === 'spill' || e.k === 'tumble') ui.toast(asKid ? 'Something broke! One more chore.' : `${mine ? 'You' : who} made a mess: more work for the kid`)
     if (e.k === 'wake' && mine) ui.toast('The cat is coming for you!', 'bad')
     if (e.k === 'meow' && mine) ui.toast('The cat spotted you!', 'bad')
+    if (e.k === 'play') ui.toast(mine ? 'The cat forgot you. Go!' : 'The cat is busy with a toy')
+    if (e.k === 'nope' && !asKid) ui.toast(TOUCH ? 'Tap a pocket to store it first' : 'Press 1, 2 or 3 to store it first')
     if (e.k === 'eaten') ui.toast(mine ? 'Gulp.' : `The cat ate ${who}`, 'bad')
     if (e.k === 'back') ui.toast(mine ? 'Coughed up. Back to work!' : `${who} was coughed up`)
     if (e.k === 'snap' || e.k === 'box') ui.toast(mine ? 'It is a trap!' : `${who} walked into a trap`, 'bad')
@@ -153,7 +165,8 @@ function events() {
 }
 
 net.onInfo = (i) => {
-  if (i.phase === 'night' && ui.screen !== 'hud') { const asKid = i.players.find((p) => p.id === i.you)?.status === 'kid'; controls.yaw = asKid ? 0 : Math.PI / 2; controls.pitch = asKid ? -0.3 : 0; controls.crouch = false; keepAwake() }
+  moveInto(houseOf(i.map))
+  if (i.phase === 'night' && ui.screen !== 'hud') { const asKid = i.players.find((p) => p.id === i.you)?.status === 'kid'; controls.yaw = asKid ? 0 : house.window.dz > 0 ? 0 : Math.PI; controls.pitch = asKid ? -0.3 : 0; controls.crouch = false; keepAwake() }
   ui.info(i)
   if (voice.mic !== 'off' || i.phase === 'night') voice.listen()
   if (new URLSearchParams(location.search).get('room') !== i.code) history.replaceState(null, '', `/?room=${i.code}`)
@@ -211,15 +224,16 @@ function frame(now: number) {
   document.body.classList.toggle('belly', snap?.me.status === 'eaten' && info?.phase === 'night')
   if (!snap || !info || !seen || info.phase === 'lobby') {
     if (snap && info) voice.mix(snap, info, { ...pos, yaw: 0 })
-    // Slow drift through the living room behind the menus, with the kid at his chores and the cat asleep.
-    const a = now / 9000
-    camera.position.set(13.4 + Math.cos(a) * 0.8, 1.9, 11.4 + Math.sin(a) * 0.6)
-    camera.lookAt(3.5, 2.3, 9.2 + Math.sin(a) * 0.8)
-    burglars.update([], () => undefined, null, dt, camera.position)
-    pile.update([], () => null)
-    props.update({ chores: [], traps: [], pranked: [] }, true, true)
-    kid.update({ x: 6.4, z: 10.6, yaw: 1.2, act: 'working', chase: null, job: '', work: 0, left: 1 }, dt)
-    cat.update({ ...HOUSE.basket, yaw: 0, st: 'asleep', prey: null }, false, dt)
+    // Slow drift behind the menus: the kid at his chores in front of the sleeping cat.
+    const a = now / 9000, { basket } = house
+    camera.position.set(basket.x - 7.5 + Math.cos(a) * 0.9, 2, basket.z - 2.5 + Math.sin(a) * 0.8)
+    camera.lookAt(basket.x, 2, basket.z - 1.4 + Math.sin(a) * 0.6)
+    lamps(house, basket.x, basket.z)
+    burglars.update([], () => undefined, null, dt, camera.position, house)
+    pile.update([], null, () => null)
+    props.update({ chores: [], traps: [], pranked: [] }, true)
+    kid.update({ x: basket.x - 1.6, z: basket.z - 3.2, yaw: 0.7, act: 'working', chase: null, job: '', work: 0, left: 1 }, dt)
+    cat.update({ ...basket, yaw: 0, st: 'asleep', prey: null, toy: null }, false, dt)
     renderer.render(scene, camera)
     return
   }
@@ -237,22 +251,23 @@ function frame(now: number) {
   const wantEye = asKid ? 4.7 : inside ? 1.9 : snap.me.hole !== null ? 0.6 : view.crouch ? 0.58 : 1.1
   eyeH += (wantEye - eyeH) * Math.min(1, dt * 12)
   const moving = !target && !inside && Math.hypot(pos.x - prev.x, pos.z - prev.z) / C.tick
-  const airborne = !asKid && pos.y > groundAt(pos, pos.y) + 0.02
+  const airborne = !asKid && pos.y > house.groundAt(pos, pos.y) + 0.02
   const bob = moving && moving > 0.5 && !airborne ? Math.sin(now / (asKid ? 130 : moving > 3 ? 55 : 95)) * (asKid ? 0.07 : 0.028) : 0
   shake = Math.max(0, shake - dt * 1.8)
   const jolt = shake * shake * 0.12
-  const hole = snap.me.hole !== null ? HOUSE.holes[snap.me.hole] : null
-  camera.position.set(view.x + (hole ? hole.dx * 0.12 : 0) + (Math.random() - 0.5) * jolt, view.y + eyeH + bob + (Math.random() - 0.5) * jolt, view.z + (hole ? hole.dz * 0.12 : 0) + (Math.random() - 0.5) * jolt)
+  const hole = snap.me.hole !== null ? house.holes[snap.me.hole] : null
+  camera.position.set(view.x + (Math.random() - 0.5) * jolt, view.y + eyeH + bob + (Math.random() - 0.5) * jolt, view.z + (hole ? hole.dz * 0.12 : 0) + (Math.random() - 0.5) * jolt)
   camera.rotation.set(target || inside ? 0 : controls.pitch, view.yaw + Math.PI, 0, 'YXZ')
 
   const roster = (id: string) => info.players.find((p) => p.id === id)
-  burglars.update(seen.players, roster, target?.id ?? (outside ? null : info.you), dt, camera.position, !asKid)
-  pile.update(net.loot, (id) => (id === info.you ? { ...me, yaw: controls.yaw, own: true } : seen.players.find((p) => p.id === id) ?? null))
+  burglars.update(seen.players, roster, target?.id ?? (outside ? null : info.you), dt, camera.position, house, !asKid)
+  pile.update(net.loot, seen.cat.toy, (id) => (id === info.you ? { ...me, yaw: controls.yaw, own: true } : seen.players.find((p) => p.id === id) ?? null))
   kid.group.visible = !asKid
   kid.update(seen.kid, dt)
   cat.group.visible = !inside
   cat.update(seen.cat, snap.players.some((p) => p.status === 'eaten'), dt)
-  props.update(net.house, info.extra, asKid)
+  props.update(net.house, asKid)
+  lamps(house, view.x, view.z)
   world.doors(snap.doors, dt)
   world.sack.scale.setScalar(0.75 + Math.min(0.6, (snap.me.sack / Math.max(1, info.quota)) * 0.45))
 

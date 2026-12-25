@@ -99,6 +99,9 @@ export class Sound {
       case 'caught': if ((n = this.place(null, 0))) { this.tone(n, 'sine', 500, 70, 0.7, 0.7); this.noise(n, 'lowpass', 900, 60, 0.4, 0.9, 0.1) } break
       case 'wake': if ((n = near(60))) { this.meow(n, 0.9, 1.35); this.noise(n, 'highpass', 3000, 5000, 0.5, 0.35, 0.6) } break
       case 'meow': if ((n = near(40))) this.meow(n, 0.5, 1) ; break
+      case 'toy': case 'squeak': if ((n = near(26))) { this.tone(n, 'square', 900, 1700, 0.09, 0.2); this.tone(n, 'square', 1500, 850, 0.12, 0.18, 0.1) } break
+      case 'play': if ((n = near(26))) this.meow(n, 0.35, 1.5) ; break
+      case 'scratch': if ((n = near(12))) this.noise(n, 'bandpass', 1800, 2600, 0.12, 0.6, 0, 2) ; break
       case 'eaten': if ((n = this.place(null, 0))) { for (let i = 0; i < 4; i++) this.noise(n, 'bandpass', 700, 250, 0.12, 0.9, i * 0.17, 2); this.tone(n, 'sine', 160, 70, 0.35, 0.8, 0.75) } break
       case 'back': if ((n = near(40))) { this.noise(n, 'bandpass', 300, 900, 0.35, 0.9, 0, 2, 0.2); this.tone(n, 'sine', 300, 700, 0.2, 0.5, 0.35) } break
       case 'sleep': if ((n = near(30))) this.meow(n, 0.7, 0.7) ; break

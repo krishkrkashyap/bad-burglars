@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { HOUSE, groundAt, type PrankKind } from '../shared/house.ts'
+import type { House, PrankKind } from '../shared/house.ts'
 import type { HouseInfo, LootKind, SeenLoot, Snap, SnapPlayer, TrapKind } from '../shared/sim.ts'
 import { Shapes } from './world.ts'
 
@@ -68,9 +68,9 @@ class Burglar {
     this.group.add(this.body, ...this.feet, this.tag, this.shadow)
   }
 
-  update(p: SnapPlayer, dt: number, eye: THREE.Vector3, tags: boolean) {
+  update(p: SnapPlayer, dt: number, eye: THREE.Vector3, tags: boolean, house: House) {
     this.group.position.set(p.x, p.y, p.z)
-    this.shadow.position.y = groundAt(p, p.y) - p.y + 0.09
+    this.shadow.position.y = house.groundAt(p, p.y) - p.y + 0.09
     // Burglars can overlap. One standing in your face would fill the screen.
     this.group.visible = this.group.position.distanceTo(eye) > 1.25 || Math.hypot(p.x - eye.x, p.z - eye.z) > 0.62
     this.group.rotation.y += angleTo(this.group.rotation.y, p.yaw) * Math.min(1, dt * 14)
@@ -98,7 +98,7 @@ export class Burglars {
   group = new THREE.Group()
   private all = new Map<string, Burglar>()
 
-  update(players: SnapPlayer[], look: (id: string) => { name: string; color: number } | undefined, skip: string | null, dt: number, eye: THREE.Vector3, tags = true) {
+  update(players: SnapPlayer[], look: (id: string) => { name: string; color: number } | undefined, skip: string | null, dt: number, eye: THREE.Vector3, house: House, tags = true) {
     const seen = new Set<string>()
     for (const p of players) {
       const who = look(p.id)
@@ -108,7 +108,7 @@ export class Burglars {
       let b = this.all.get(p.id)
       if (b && b.label !== label) { this.remove(p.id); b = undefined }
       if (!b) { b = new Burglar(label, who.color); this.all.set(p.id, b); this.group.add(b.group) }
-      b.update(p, dt, eye, tags)
+      b.update(p, dt, eye, tags, house)
     }
     for (const id of [...this.all.keys()]) if (!seen.has(id)) this.remove(id)
   }
@@ -260,11 +260,11 @@ export class Cat {
     const breath = 1 + Math.sin(now * (asleep ? 2 : 4)) * 0.03
     this.body.scale.set(belly * breath * (1 + k * 0.12), belly * breath * (1 - k * 0.2), 1 - k * 0.12)
     this.body.position.y = 1.1 - k * 0.42 + Math.abs(swing) * 0.08
-    const chew = c.st === 'eating' ? Math.sin(now * 16) * 0.12 : 0
+    const chew = c.st === 'eating' ? Math.sin(now * 16) * 0.12 : c.st === 'playing' ? -0.45 + Math.sin(now * 9) * 0.1 : 0
     this.head.position.set(k * 0.45, 1.68 - k * 1.05 + Math.abs(swing) * 0.06 + chew, 1.18 - k * 0.15)
     this.head.rotation.set(k * 0.35 + (c.st === 'hunting' ? -0.05 : 0), k * 0.7, k * 0.25)
     this.eyes.visible = !asleep
-    this.legs.forEach((l, i) => { l.visible = k < 0.6; l.rotation.x = (i === 0 || i === 3 ? 1 : -1) * swing * 0.8 })
+    this.legs.forEach((l, i) => { l.visible = k < 0.6; l.rotation.x = c.st === 'playing' && this.speed < 0.4 && i < 2 ? -0.9 + Math.sin(now * 11 + i * 3) * 0.7 : (i === 0 || i === 3 ? 1 : -1) * swing * 0.8 })
     this.tail.forEach((t, i) => { t.rotation.x = THREE.MathUtils.lerp(i ? 0.22 : -0.7, i ? -0.1 : -1.5, k); t.rotation.z = Math.sin(now * (c.st === 'hunting' ? 7 : 1.6) + i * 0.8) * 0.16 * (1 - k) + k * 0.55 })
     this.zs.forEach((z, i) => {
       const t = (now * 0.4 + i / 2) % 1
@@ -301,6 +301,8 @@ function propShape(kind: PrankKind): THREE.BufferGeometry {
     case 'laundry': s.cyl(0, 0, 0.55, 0.72, 0, 0.85, '#d8c08a', 12).ball(0, 0.88, 0, 0.6, '#f4fbfa', 1, 0.45, 1).ball(0.25, 1.05, 0.15, 0.32, '#ff7ab8', 1, 0.6, 1).ball(-0.28, 1, -0.1, 0.32, '#6fa8dc', 1, 0.6, 1); break
     case 'books': ['#d9573f', '#f0b45c', '#3f7d68', '#5c6fb0', '#7b4a63'].forEach((c, i) => s.box(-0.5 + (i % 2) * 0.08, i * 0.24, -0.36, 0.5 + (i % 2) * 0.08, i * 0.24 + 0.22, 0.36, c)); break
     case 'ink': s.cyl(0, 0, 0.4, 0.4, 0, 0.5, '#2a2f6b', 10).cyl(0, 0, 0.18, 0.18, 0.5, 0.7, '#14122e', 10).cyl(0.1, 0, 0.03, 0.05, 0.6, 1.5, '#fff3d1', 5); break
+    case 'plant': s.cyl(0, 0, 0.45, 0.62, 0, 0.9, '#c96f4a', 10).cyl(0, 0, 0.55, 0.55, 0.85, 0.92, '#5a3a26', 10); for (let i = 0; i < 6; i++) s.add(new THREE.ConeGeometry(0.17, 1.5, 4).translate(0, 0.75, 0).rotateX(0.35).rotateY(i * 1.05).translate(0, 0.85, 0), i % 2 ? '#3f9a62' : '#2f7d50'); break
+    case 'paper': s.cyl(0, 0, 0.42, 0.42, 0, 0.85, '#f8f8ff', 14).cyl(0, 0, 0.15, 0.15, 0.84, 0.88, '#b98a54', 10).cyl(0.75, 0.2, 0.36, 0.36, 0, 0.8, '#eef0fb', 14); break
     case 'soap': s.cyl(0, 0, 0.36, 0.3, 0, 1.1, '#ff7ab8', 10).cyl(0, 0, 0.1, 0.1, 1.1, 1.35, '#ffffff', 8).box(-0.08, 1.35, -0.08, 0.35, 1.45, 0.08, '#ffffff'); break
   }
   return s.geometry()
@@ -317,6 +319,8 @@ function messShape(kind: PrankKind): THREE.BufferGeometry {
     case 'laundry': ['#ff7ab8', '#f4fbfa', '#6fa8dc', '#f2b632'].forEach((c, i) => s.ball(Math.cos(i * 1.6) * 0.7, 0.12, Math.sin(i * 1.6) * 0.7, 0.55, c, 1, 0.25, 0.7)); break
     case 'books': ['#d9573f', '#f0b45c', '#3f7d68', '#5c6fb0'].forEach((c, i) => s.add(new THREE.BoxGeometry(1, 0.2, 0.7).rotateY(i * 0.9).translate(Math.cos(i * 1.7) * 0.6, 0.14 + (i % 2) * 0.12, Math.sin(i * 1.7) * 0.6), c)); break
     case 'ink': puddle(s, '#2a2f6b', 1); break
+    case 'plant': puddle(s, '#5a3a26', 0.9).add(new THREE.CylinderGeometry(0.55, 0.42, 0.85, 9).rotateZ(1.5).translate(0.55, 0.5, 0.2), '#c96f4a'); for (let i = 0; i < 4; i++) s.add(new THREE.ConeGeometry(0.16, 1.2, 4).rotateZ(1.5).rotateY(i * 0.7).translate(-0.4, 0.2, (i - 1.5) * 0.25), '#3f9a62'); break
+    case 'paper': for (let i = 0; i < 9; i++) s.add(new THREE.BoxGeometry(0.62, 0.03, 0.5).rotateY(i * 0.55).translate(Math.cos(i * 0.8) * (0.3 + i * 0.1), 0.09 + (i % 3) * 0.02, Math.sin(i * 0.8) * (0.3 + i * 0.1)), i % 2 ? '#ffffff' : '#e6e9f7'); break
     case 'soap': puddle(s, '#ffb3d6', 0.95); for (let i = 0; i < 7; i++) s.ball(Math.cos(i * 0.9) * 0.6, 0.22, Math.sin(i * 0.9) * 0.5, 0.12 + (i % 3) * 0.05, '#ffffff'); break
   }
   return s.geometry()
@@ -333,7 +337,9 @@ const stickGeo = () => new Shapes().cyl(0, 0.75, 0.05, 0.05, 0, 0.95, '#8a5334',
 
 export class Props {
   group = new THREE.Group()
-  private items: { whole: THREE.Mesh; mess: THREE.Mesh }[]
+  private items: { whole: THREE.Mesh; mess: THREE.Mesh; broke: number }[]
+  private bits: THREE.InstancedMesh
+  private flying: { x: number; y: number; z: number; vx: number; vy: number; vz: number; born: number; color: THREE.Color }[] = []
   private traps = new Map<number, THREE.Group>()
   private geo = new Map<TrapKind, THREE.BufferGeometry>()
   private stick: THREE.BufferGeometry | null = null
@@ -341,15 +347,18 @@ export class Props {
   private marks: THREE.Sprite[] = []
   private pings: { sprite: THREE.Sprite; until: number }[] = []
 
-  constructor() {
-    this.items = HOUSE.pranks.map((p) => {
+  constructor(private house: House) {
+    this.items = house.pranks.map((p) => {
       const whole = new THREE.Mesh(propShape(p.kind), lambert), mess = new THREE.Mesh(messShape(p.kind), lambert)
       whole.position.set(p.x, p.y, p.z)
       mess.position.set(p.mx, 0, p.mz)
       this.group.add(whole, mess)
-      return { whole, mess }
+      return { whole, mess, broke: 0 }
     })
-    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.82, 1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a3c', transparent: true, opacity: 0.75, depthWrite: false }), HOUSE.pranks.length)
+    this.bits = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.16), new THREE.MeshLambertMaterial(), 90)
+    this.bits.frustumCulled = false
+    this.group.add(this.bits)
+    this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.82, 1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a3c', transparent: true, opacity: 0.75, depthWrite: false }), house.pranks.length)
     this.rings.frustumCulled = false
     this.group.add(this.rings)
   }
@@ -364,16 +373,37 @@ export class Props {
     this.pings.push({ sprite, until: performance.now() + 2200 })
   }
 
-  update(h: HouseInfo, extra: boolean, asKid: boolean) {
+  /** Sends pieces flying where something just broke. */
+  private burst(kind: PrankKind, x: number, y: number, z: number, now: number, pieces = 22) {
+    const color = { plates: '#f4fbfa', tea: '#c98d5a', vase: '#6fa8dc', milk: '#ffffff', flour: '#fffaf0', toys: '#f2b632', laundry: '#ff7ab8', books: '#d9573f', soap: '#ffb3d6', ink: '#2a2f6b', plant: '#5a3a26', paper: '#ffffff' }[kind]
+    for (let i = 0; i < pieces; i++) {
+      const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 2.6
+      this.flying.push({ x, y: y + 0.15, z, vx: Math.cos(a) * v, vy: 2 + Math.random() * 3.6, vz: Math.sin(a) * v, born: now, color: new THREE.Color(color) })
+    }
+    if (this.flying.length > 90) this.flying.splice(0, this.flying.length - 90)
+  }
+
+  dispose() {
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+  }
+
+  update(h: HouseInfo, asKid: boolean) {
     const now = performance.now()
     const o = new THREE.Object3D()
     let n = 0
     this.items.forEach((it, i) => {
-      const p = HOUSE.pranks[i]
-      const open = !p.extra || extra
-      it.whole.visible = open && !h.pranked[i]
-      it.mess.visible = !!h.pranked[i] && h.chores.some((c) => c.prank === i && !c.done)
-      if (it.whole.visible && !asKid) {
+      const p = this.house.pranks[i]
+      const gone = !!h.pranked[i]
+      if (!gone) it.broke = 0
+      else if (!it.broke) { it.broke = now; this.burst(p.kind, p.x, p.y, p.z, now, 9) }
+      // It topples to the floor first, then bursts.
+      const t = gone ? Math.min(1, (now - it.broke) / (p.y > 1 ? 420 : 260)) : 0
+      if (gone && t >= 1 && it.whole.visible) this.burst(p.kind, p.mx, 0, p.mz, now)
+      it.whole.visible = !gone || t < 1
+      it.whole.position.set(THREE.MathUtils.lerp(p.x, p.mx, t), p.y * (1 - t * t) + Math.sin(t * Math.PI) * 0.5, THREE.MathUtils.lerp(p.z, p.mz, t))
+      it.whole.rotation.set(t * 2.6, 0, t * 1.4)
+      it.mess.visible = gone && t >= 1 && h.chores.some((c) => c.prank === i && !c.done)
+      if (!gone && !asKid) {
         o.position.set(p.x, p.y + 0.07, p.z)
         o.scale.setScalar(0.95 + Math.sin(now / 260 + i) * 0.08)
         o.updateMatrix()
@@ -382,6 +412,21 @@ export class Props {
     })
     this.rings.count = n
     this.rings.instanceMatrix.needsUpdate = true
+
+    this.flying = this.flying.filter((b) => now - b.born < 1100)
+    this.flying.forEach((b, i) => {
+      const t = (now - b.born) / 1000
+      o.position.set(b.x + b.vx * t, Math.max(0.08, b.y + b.vy * t - 6 * t * t), b.z + b.vz * t)
+      o.rotation.set(t * 9 + i, t * 7, i)
+      o.scale.setScalar(Math.min(1, (1.1 - t) * 3))
+      o.updateMatrix()
+      this.bits.setMatrixAt(i, o.matrix)
+      this.bits.setColorAt(i, b.color)
+    })
+    o.rotation.set(0, 0, 0)
+    this.bits.count = this.flying.length
+    this.bits.instanceMatrix.needsUpdate = true
+    if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true
 
     const alive = new Set(h.traps.map((t) => t.id))
     for (const [id, g] of this.traps) if (!alive.has(id)) { this.group.remove(g); this.traps.delete(id) }
@@ -437,6 +482,11 @@ function lootShape(kind: LootKind): THREE.BufferGeometry {
     case 'spoon':
       s.ball(0, 0.78, 0, 0.2, '#e9eefc', 1, 1.3, 0.35).cyl(0, 0, 0.05, 0.04, 0.02, 0.6, '#c3cdea', 6)
       break
+    case 'toy':
+      s.ball(0, 0.34, 0, 0.34, '#ff5fa2', 1, 1, 1, 10)
+      for (const a of [0, 1.05, 2.1]) s.add(new THREE.TorusGeometry(0.345, 0.03, 5, 16).rotateY(a).rotateX(0.5).translate(0, 0.34, 0), '#ffc2dc')
+      s.box(0.2, 0.02, 0.1, 0.95, 0.07, 0.17, '#ff5fa2').box(0.9, 0.02, 0.1, 0.97, 0.07, 0.55, '#ff5fa2')
+      break
     case 'painting':
       s.box(-1.1, 0, -0.08, 1.1, 1.7, 0.08, GOLD).box(-0.9, 0.2, -0.1, 0.9, 1.5, 0.1, '#7fc4d8').box(-0.9, 0.2, -0.11, 0.9, 0.62, 0.11, '#3f9a62').ball(0.4, 1.12, 0, 0.22, '#fff3d1', 1, 1, 0.6)
       break
@@ -456,7 +506,7 @@ export class LootPile {
 
   constructor() {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#6b4310' })
-    for (const kind of ['coin', 'ring', 'spoon', 'painting', 'harp'] as LootKind[]) {
+    for (const kind of ['coin', 'ring', 'spoon', 'painting', 'harp', 'toy'] as LootKind[]) {
       const m = new THREE.InstancedMesh(lootShape(kind), mat, 128)
       m.frustumCulled = false
       this.meshes[kind] = m
@@ -468,8 +518,8 @@ export class LootPile {
   }
 
   /** Held items follow whoever carries them, so they are placed here rather than sent every tick. */
-  update(loot: SeenLoot[], spot: (id: string) => { x: number; y: number; z: number; yaw: number; own?: boolean } | null) {
-    const n: Record<string, number> = { coin: 0, ring: 0, spoon: 0, painting: 0, harp: 0 }
+  update(loot: SeenLoot[], played: number | null, spot: (id: string) => { x: number; y: number; z: number; yaw: number; own?: boolean } | null) {
+    const n: Record<string, number> = { coin: 0, ring: 0, spoon: 0, painting: 0, harp: 0, toy: 0 }
     const now = performance.now() / 1000
     const o = new THREE.Object3D()
     let halos = 0
@@ -490,6 +540,7 @@ export class LootPile {
       else {
         o.position.set(l.x, l.y + (l.big ? 0.06 : 0.12 + Math.sin(now * 2.2 + l.id) * 0.06), l.z)
         o.rotation.set(0, l.big ? l.id * 1.3 : now * 1.1 + l.id, 0)
+        if (l.id === played) { o.position.x += Math.sin(now * 7) * 0.35; o.position.z += Math.cos(now * 5) * 0.3; o.rotation.z = now * 8 }
         const h = new THREE.Object3D()
         h.position.set(l.x, l.y + 0.1, l.z)
         h.scale.setScalar((l.big ? 1.7 : 0.75) + Math.sin(now * 2 + l.id) * 0.06)

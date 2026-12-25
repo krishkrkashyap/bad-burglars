@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { HOUSE, UNDER, type Rect } from '../shared/house.ts'
+import { UNDER, type Box, type House, type Rect, type RoomKind } from '../shared/house.ts'
 
 // The house, built from the shared floor plan and merged into a few meshes.
 
@@ -44,42 +44,41 @@ export class Shapes {
   mesh(material: THREE.Material) { return new THREE.Mesh(this.geometry(), material) }
 }
 
-const WALLPAPER: Record<string, [string, string]> = {
+const WALLPAPER: Record<RoomKind, [string, string]> = {
   exit: ['#6f7f9e', '#5b6a8a'], hall: ['#8a6f9c', '#775e8a'], living: ['#4f8f86', '#417b73'], kitchen: ['#c9a66b', '#b5935a'],
-  bedroom: ['#5c6fb0', '#4d5f9c'], study: ['#9c5c5c', '#874d4d'], bath: ['#7fb3bf', '#6ca0ad'],
+  bedroom: ['#5c6fb0', '#4d5f9c'], study: ['#9c5c5c', '#874d4d'], bath: ['#7fb3bf', '#6ca0ad'], playroom: ['#d9a05b', '#c78c48'], laundry: ['#8f9bb5', '#7d89a4'],
 }
+const RUGS: Partial<Record<RoomKind, [string, string]>> = { living: ['#d9573f', '#f0b45c'], bedroom: ['#e8dcc0', '#7f6cc4'], study: ['#2f5d50', '#3f7d68'], playroom: ['#3f8fe0', '#8cc4f0'], hall: ['#7a2f3f', '#a8434f'] }
 
-function floors(s: Shapes) {
-  for (const r of HOUSE.rooms) {
-    if (r.id === 'kitchen' || r.id === 'bath') {
-      const size = r.id === 'bath' ? 2 : 3
+function floors(s: Shapes, h: House) {
+  for (const r of h.rooms) {
+    const tiles = r.kind === 'kitchen' ? ['#a45a4a', '#e4d6b8', 3] as const : r.kind === 'bath' ? ['#8fb7c2', '#d7e6e4', 2] as const : r.kind === 'laundry' ? ['#7f8aa3', '#c9d0dc', 3] as const : null
+    if (tiles) {
+      const [dark, light, size] = tiles
       for (let x = r.x0; x < r.x1; x += size) for (let z = r.z0; z < r.z1; z += size) {
-        const dark = (Math.round((x - r.x0) / size) + Math.round((z - r.z0) / size)) % 2
-        s.box(x, -0.2, z, Math.min(x + size, r.x1), 0, Math.min(z + size, r.z1), r.id === 'bath' ? (dark ? '#8fb7c2' : '#d7e6e4') : dark ? '#a45a4a' : '#e4d6b8')
+        const odd = (Math.round((x - r.x0) / size) + Math.round((z - r.z0) / size)) % 2
+        s.box(x, -0.2, z, Math.min(x + size, r.x1), 0, Math.min(z + size, r.z1), odd ? dark : light)
       }
     } else {
-      const tones = r.id === 'study' ? ['#6d4a35', '#744f39', '#664430'] : ['#9a6b48', '#a37350', '#916341']
+      const tones = r.kind === 'study' ? ['#6d4a35', '#744f39', '#664430'] : ['#9a6b48', '#a37350', '#916341']
       let i = 0
       for (let z = r.z0; z < r.z1; z += 1.5) s.box(r.x0, -0.2, z, r.x1, 0, Math.min(z + 1.46, r.z1), tones[i++ % 3])
     }
+    const rug = RUGS[r.kind]
+    if (!rug) continue
+    // In the open middle of a room, or a runner along each stretch of hall.
+    const mz = (r.z0 + r.z1) / 2
+    const spots = r.kind === 'hall' ? Array.from({ length: Math.round((r.x1 - r.x0) / 22) }, (_, i) => [i * 22 + 3, mz - 0.4, i * 22 + 19, mz + 2]) : [[r.x0 + 5.5, mz - 1.6, r.x0 + 16.5, mz + 3.4]]
+    for (const [x0, z0, x1, z1] of spots) s.box(x0, 0, z0, x1, 0.04, z1, rug[0]).box(x0 + 0.5, 0, z0 + 0.5, x1 - 0.5, 0.06, z1 - 0.5, rug[1])
   }
-  const rug = (x0: number, z0: number, x1: number, z1: number, a: string, b: string) => {
-    s.box(x0, 0, z0, x1, 0.04, z1, a)
-    s.box(x0 + 0.5, 0, z0 + 0.5, x1 - 0.5, 0.06, z1 - 0.5, b)
-  }
-  rug(5, 2.6, 15.2, 10.2, '#d9573f', '#f0b45c')
-  rug(22, 24.4, 31, 29.4, '#e8dcc0', '#7f6cc4')
-  rug(3, 16.6, 17, 18.8, '#7a2f3f', '#a8434f')
-  rug(26, 16.6, 41, 18.8, '#7a2f3f', '#a8434f')
-  rug(46.5, 4.6, 56, 12.4, '#2f5d50', '#3f7d68')
 }
 
-function walls(s: Shapes) {
+function walls(s: Shapes, h: House) {
   // Each room gets its own wallpaper as a thin inner skin, with a skirting board.
-  for (const w of HOUSE.walls) s.on(w, 0, WALL_H, '#4a4668')
+  for (const w of h.walls) s.on(w, 0, WALL_H, '#4a4668')
   const e = 0.03
-  for (const r of HOUSE.rooms) {
-    const [light, dark] = WALLPAPER[r.id]
+  for (const r of h.rooms) {
+    const [light, dark] = WALLPAPER[r.kind]
     const face = (x0: number, z0: number, x1: number, z1: number) => {
       const along = x1 - x0 > z1 - z0
       const len = along ? x1 - x0 : z1 - z0
@@ -91,7 +90,7 @@ function walls(s: Shapes) {
       }
       s.box(x0 - e, 0, z0 - e, x1 + e, 0.7, z1 + e, '#efe3c8')
     }
-    for (const w of HOUSE.walls) {
+    for (const w of h.walls) {
       const horizontal = w.x1 - w.x0 > w.z1 - w.z0
       if (horizontal) {
         const x0 = Math.max(w.x0, r.x0 + 0.2), x1 = Math.min(w.x1, r.x1 - 0.2)
@@ -107,7 +106,7 @@ function walls(s: Shapes) {
     }
   }
   const frame = '#f2e6cb'
-  for (const d of [...HOUSE.doors, { axis: 'z' as const, x0: 19.88, x1: 20.12, z0: 5, z1: 9 }]) {
+  for (const d of [...h.doors, ...h.arches.map((q) => ({ axis: 'z' as const, ...q }))]) {
     if (d.axis === 'x') {
       const z = (d.z0 + d.z1) / 2
       s.box(d.x0, DOOR_H, z - 0.2, d.x1, WALL_H, z + 0.2, '#4a4668')
@@ -118,21 +117,30 @@ function walls(s: Shapes) {
       s.box(x - 0.32, 0, d.z0 - 0.35, x + 0.32, DOOR_H + 0.35, d.z0 + e, frame).box(x - 0.32, 0, d.z1 - e, x + 0.32, DOOR_H + 0.35, d.z1 + 0.35, frame).box(x - 0.32, DOOR_H - e, d.z0, x + 0.32, DOOR_H + 0.35, d.z1, frame)
     }
   }
-  s.box(-0.2, WALL_H, -0.2, HOUSE.w + 0.2, WALL_H + 0.2, HOUSE.d + 0.2, '#3b3860')
+  s.box(-0.2, WALL_H, -0.2, h.w + 0.2, WALL_H + 0.2, h.d + 0.2, '#3b3860')
 }
 
-function furniture(s: Shapes) {
+/** Places parts of furniture by distance from its back, so the same piece can face either way. */
+function facing(s: Shapes, q: Box) {
+  const put = (u0: number, v0: number, u1: number, v1: number) => (q.face > 0 ? { x0: q.x0 + u0, x1: q.x0 + u1, z0: q.z0 + v0, z1: q.z0 + v1 } : { x0: q.x0 + u0, x1: q.x0 + u1, z0: q.z1 - v1, z1: q.z1 - v0 })
+  return {
+    box(u0: number, v0: number, u1: number, v1: number, y0: number, y1: number, color: string) { s.on(put(u0, v0, u1, v1), y0, y1, color); return this },
+    ball(u: number, y: number, v: number, r: number, color: string) { const p = put(u, v, u, v); s.ball(p.x0, y, p.z0, r, color); return this },
+  }
+}
+
+function furniture(s: Shapes, house: House) {
   const wood = '#8a5334', darkWood = '#5f3823'
   const toy = ['#e8503f', '#3f8fe0', '#f2b632', '#46b368']
-  const feet = (q: Rect) => { for (const x of [q.x0 + 0.3, q.x1 - 0.3]) for (const z of [q.z0 + 0.3, q.z1 - 0.3]) s.cyl(x, z, 0.16, 0.22, 0, UNDER, darkWood, 6) }
+  const legs = (q: Rect) => { for (const x of [q.x0 + 0.3, q.x1 - 0.3]) for (const z of [q.z0 + 0.3, q.z1 - 0.3]) s.cyl(x, z, 0.16, 0.22, 0, UNDER, darkWood, 6) }
   let blocks = 0
-  for (const q of HOUSE.boxes) {
+  for (const q of house.boxes) {
     const w = q.x1 - q.x0, d = q.z1 - q.z0, cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2, h = q.y1
-    if (q.y0 === UNDER) feet(q)
+    const f = facing(s, q)
+    if (q.y0 === UNDER) legs(q)
     switch (q.kind) {
       case 'table':
-        s.on(q, q.y0, h - 0.12, darkWood, 0.15).on(q, h - 0.12, h, wood)
-        s.box(q.x0 + 0.9, h, q.z0 + 0.7, q.x1 - 0.9, h + 0.02, q.z1 - 0.7, '#cdb98a')
+        s.on(q, q.y0, h - 0.12, darkWood, 0.15).on(q, h - 0.12, h, wood).on(q, h, h + 0.02, '#cdb98a', 0.8)
         break
       case 'leg':
         s.cyl(cx, cz, 0.24, 0.3, 0.4, h, darkWood).cyl(cx, cz, 0.34, 0.3, 0, 0.4, '#3f2417')
@@ -149,42 +157,41 @@ function furniture(s: Shapes) {
         break
       }
       case 'wardrobe':
-        s.on(q, 0, h, '#7b4a63').box(q.x0 - 0.15, h, q.z0 - 0.1, q.x1, h + 0.4, q.z1, '#5e364a')
-        for (const [m, n] of [[0.04, 0.48], [0.52, 0.96]]) s.box(q.x0 - 0.08, 0.6, q.z0 + m * d, q.x0, h - 0.4, q.z0 + n * d, '#94597a')
-        s.ball(q.x0 - 0.2, 3.6, cz - 0.3, 0.17, '#ffcf5c').ball(q.x0 - 0.2, 3.6, cz + 0.3, 0.17, '#ffcf5c')
+        s.on(q, 0, h, '#7b4a63')
+        f.box(0, 0, w, d + 0.12, h, h + 0.4, '#5e364a').box(0.15, d, w * 0.48, d + 0.08, 0.6, h - 0.4, '#94597a').box(w * 0.52, d, w - 0.15, d + 0.08, 0.6, h - 0.4, '#94597a').ball(w / 2 - 0.3, 3.6, d + 0.2, 0.17, '#ffcf5c').ball(w / 2 + 0.3, 3.6, d + 0.2, 0.17, '#ffcf5c')
         break
       case 'fridge':
-        s.on(q, 0.2, h, '#dfe9ea').box(q.x0 + 0.1, 0.4, q.z1, q.x1 - 0.1, 5, q.z1 + 0.12, '#f4fbfa').box(q.x0 + 0.1, 5.2, q.z1, q.x1 - 0.1, h - 0.2, q.z1 + 0.12, '#f4fbfa')
-        s.box(q.x1 - 0.6, 2.8, q.z1 + 0.12, q.x1 - 0.4, 4.6, q.z1 + 0.35, '#8b9aa3').box(q.x0 + 0.8, 3.4, q.z1 + 0.1, q.x0 + 1.5, 4.2, q.z1 + 0.16, '#f0433a')
+        s.on(q, 0.2, h, '#dfe9ea')
+        f.box(0.1, d, w - 0.1, d + 0.12, 0.4, 5, '#f4fbfa').box(0.1, d, w - 0.1, d + 0.12, 5.2, h - 0.2, '#f4fbfa').box(w - 0.6, d + 0.12, w - 0.4, d + 0.35, 2.8, 4.6, '#8b9aa3').box(0.8, d + 0.1, 1.5, d + 0.16, 3.4, 4.2, '#f0433a')
         break
       case 'counter': {
-        s.on(q, 0.4, h - 0.3, '#4f7f8f').box(q.x0, 0, q.z0, q.x1, 0.4, q.z1 - 0.3, '#2b2a45').box(q.x0, h - 0.3, q.z0, q.x1, h, q.z1 + 0.1, '#efe3c8')
+        s.on(q, h - 0.3, h, '#efe3c8')
+        f.box(0, 0, w, d, 0.4, h - 0.3, '#4f7f8f').box(0, 0, w, d - 0.3, 0, 0.4, '#2b2a45')
         const n = Math.round(w / 2.4)
-        for (let i = 0; i < n; i++) {
-          const x = q.x0 + ((i + 0.5) / n) * w
-          s.box(x - 1, 0.7, q.z1, x + 1, h - 0.6, q.z1 + 0.08, '#6299a9').ball(x + 0.7, 2.2, q.z1 + 0.16, 0.12, '#ffcf5c')
-        }
-        s.cyl(q.x0 + 1.4, 0.9, 0.5, 0.62, h, h + 0.9, '#c0392b')
+        for (let i = 0; i < n; i++) { const u = ((i + 0.5) / n) * w; f.box(u - 1, d, u + 1, d + 0.08, 0.7, h - 0.6, '#6299a9').ball(u + 0.7, 2.2, d + 0.16, 0.12, '#ffcf5c') }
+        s.cyl(q.x0 + 1.4, cz - 0.2, 0.5, 0.62, h, h + 0.9, '#c0392b')
         break
       }
+      case 'washer':
+        s.on(q, 0.1, h, '#eef3f6').on(q, h - 0.02, h, '#cfd8df', 0.1)
+        f.box(0.2, d, w - 0.2, d + 0.06, h - 0.8, h - 0.25, '#b9c6d3')
+        s.add(new THREE.CylinderGeometry(1.05, 1.05, 0.14, 16).rotateX(Math.PI / 2).translate(cx, 1.6, q.face > 0 ? q.z1 + 0.05 : q.z0 - 0.05), '#8b9aa3').add(new THREE.CylinderGeometry(0.8, 0.8, 0.18, 16).rotateX(Math.PI / 2).translate(cx, 1.6, q.face > 0 ? q.z1 + 0.06 : q.z0 - 0.06), '#3f6f9a')
+        break
       case 'shelf': {
-        s.on(q, 0, h, '#4d2f20').box(q.x0 + 0.15, 0.3, q.z1 - 0.05, q.x1 - 0.15, h - 0.2, q.z1 + 0.01, '#33201a')
+        s.on(q, 0, h, '#4d2f20')
+        f.box(0.15, d - 0.05, w - 0.15, d + 0.01, 0.3, h - 0.2, '#33201a')
         const books = ['#d9573f', '#f0b45c', '#3f7d68', '#5c6fb0', '#efe3c8', '#7b4a63']
         let k = 0
         for (let y = 0.4; y < h - 1.5; y += 1.9) {
-          s.box(q.x0, y - 0.15, q.z0, q.x1, y, q.z1 + 0.12, wood)
-          for (let x = q.x0 + 0.3; x < q.x1 - 0.5; x += 0.42) { k++; if (k % 7) s.box(x, y, q.z1 - 0.1, x + 0.36, y + 1 + ((k * 37) % 5) * 0.1, q.z1 + 0.08, books[(k * 5) % 6]) }
+          f.box(0, 0, w, d + 0.12, y - 0.15, y, wood)
+          for (let u = 0.3; u < w - 0.5; u += 0.42) { k++; if (k % 7) f.box(u, d - 0.1, u + 0.36, d + 0.08, y, y + 1 + ((k * 37) % 5) * 0.1, books[(k * 5) % 6]) }
         }
         break
       }
       case 'clock':
         s.on(q, 0, 0.8, darkWood).on(q, 0.8, h - 1.8, wood, 0.2).on(q, h - 1.8, h, darkWood)
-        s.add(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14).rotateZ(Math.PI / 2).translate(q.x1 + 0.03, h - 0.95, cz), '#fff3d1')
-        s.box(q.x1 + 0.08, h - 0.98, cz - 0.03, q.x1 + 0.12, h - 0.5, cz + 0.03, '#14122e').box(q.x1 + 0.08, h - 0.98, cz, q.x1 + 0.12, h - 0.92, cz + 0.36, '#14122e')
-        break
-      case 'plant':
-        s.cyl(cx, cz, Math.min(w, d) * 0.34, Math.min(w, d) * 0.5, 0, 1.3, '#c96f4a')
-        for (let i = 0; i < 7; i++) s.add(new THREE.ConeGeometry(0.28, h - 1, 4).translate(0, (h - 1) / 2, 0).rotateX(0.32).rotateY(i * 0.9).translate(cx, 1.2, cz), i % 2 ? '#3f9a62' : '#2f7d50')
+        s.add(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14).rotateX(Math.PI / 2).translate(cx, h - 0.95, q.z1 + 0.03), '#fff3d1')
+        s.box(cx - 0.03, h - 0.98, q.z1 + 0.08, cx + 0.03, h - 0.5, q.z1 + 0.12, '#14122e').box(cx, h - 0.98, q.z1 + 0.08, cx + 0.36, h - 0.92, q.z1 + 0.12, '#14122e')
         break
       case 'crate':
         s.on(q, 0, h, '#b98a54').box(q.x0 - 0.03, h * 0.42, q.z0 - 0.03, q.x1 + 0.03, h * 0.58, q.z1 + 0.03, '#d8c08a')
@@ -193,15 +200,14 @@ function furniture(s: Shapes) {
         s.on(q, 0.2, h, '#f4fbfa').on(q, h - 0.02, h + 0.02, '#7fc4d8', 0.5)
         break
       case 'sofa':
-        s.on(q, UNDER, 2.2, '#b8443f').box(q.x0, 2.2, q.z0, q.x0 + 0.9, 4.4, q.z1, '#a33a37')
-        for (const z of [q.z0, q.z1 - 0.8]) s.box(q.x0, 2.2, z, q.x1, h, z + 0.8, '#a33a37')
-        for (let i = 0; i < 2; i++) s.box(q.x0 + 1, 2.2, q.z0 + 0.9 + i * ((d - 1.7) / 2), q.x1 + 0.05, h, q.z0 + 0.85 + (i + 1) * ((d - 1.7) / 2), '#cf5650')
+        s.on(q, UNDER, 2.2, '#b8443f')
+        f.box(0, 0, w, 0.9, 2.2, 4.4, '#a33a37').box(0, 0, 0.8, d, 2.2, h, '#a33a37').box(w - 0.8, 0, w, d, 2.2, h, '#a33a37')
+        for (let i = 0; i < 2; i++) f.box(0.85 + (i * (w - 1.7)) / 2, 0.9, 0.8 + ((i + 1) * (w - 1.7)) / 2, d + 0.05, 2.2, h, '#cf5650')
         break
       case 'bed':
-        s.on(q, UNDER, 1.9, wood).on(q, 1.9, h, '#efe3c8', 0.12).box(q.x0, UNDER, q.z1 - 0.3, q.x1, 5.6, q.z1 + 0.2, darkWood)
-        s.box(q.x0 + 0.05, 2.2, q.z0 - 0.05, q.x1 - 0.05, h + 0.03, q.z1 - 2.6, '#4f7fd0')
-        for (let i = 0; i < 4; i++) s.add(new THREE.OctahedronGeometry(0.36).scale(1, 0.12, 1).translate(q.x0 + 1.2 + i * 1.2, h + 0.05, q.z0 + 1.2 + (i % 2) * 1.6), '#ffcf5c')
-        s.box(q.x0 + 1.2, h, q.z1 - 2.1, q.x1 - 1.2, h + 0.35, q.z1 - 0.5, '#ffffff')
+        s.on(q, UNDER, 1.9, wood).on(q, 1.9, h, '#efe3c8', 0.12)
+        f.box(0, 0, w, 0.3, UNDER, 5.6, darkWood).box(0.05, 2.6, w - 0.05, d + 0.05, 2.2, h + 0.03, '#4f7fd0').box(1.2, 0.5, w - 1.2, 2.1, h, h + 0.35, '#ffffff')
+        for (let i = 0; i < 4; i++) f.box(0.9 + i * 1.2, 3.4 + (i % 2) * 1.5, 1.4 + i * 1.2, 3.9 + (i % 2) * 1.5, h + 0.02, h + 0.06, '#ffcf5c')
         break
       case 'bench':
         s.on(q, UNDER, 1.5, wood).on(q, 1.5, h, '#e0a13f', 0.04)
@@ -209,20 +215,17 @@ function furniture(s: Shapes) {
       case 'dresser':
       case 'desk':
         s.on(q, UNDER, h - 0.2, wood).on(q, h - 0.2, h, darkWood, -0.06)
-        for (let y = UNDER + 0.2; y < h - 1; y += 1.1) {
-          const front = q.kind === 'dresser' ? q.x1 : q.x0
-          s.box(front - 0.08, y, q.z0 + 0.25, front + 0.08, y + 0.9, q.z1 - 0.25, '#a56a45').ball(front, y + 0.45, cz, 0.14, '#ffcf5c')
-        }
-        if (q.kind === 'desk') s.cyl(q.x1 - 1, q.z0 + 1, 0.5, 0.5, h, h + 0.15, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.08, 0.08, h + 0.15, h + 1.4, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.8, 0.4, h + 1.3, h + 2.1, '#ffcf5c')
+        for (let y = UNDER + 0.2; y < h - 1; y += 1.1) f.box(0.25, d - 0.08, w - 0.25, d + 0.08, y, y + 0.9, '#a56a45').ball(w / 2, y + 0.45, d + 0.1, 0.14, '#ffcf5c')
+        if (q.kind === 'desk') { const x = q.x1 - 1; s.cyl(x, cz, 0.5, 0.5, h, h + 0.15, '#3f7d68').cyl(x, cz, 0.08, 0.08, h + 0.15, h + 1.4, '#3f7d68').cyl(x, cz, 0.8, 0.4, h + 1.3, h + 2.1, '#ffcf5c') }
         break
     }
   }
 }
 
 /** Mouse holes: a dark arch with a tiny frame and doormat. */
-function mouseHoles(s: Shapes) {
-  for (const h of HOUSE.holes) {
-    const put = (geo: THREE.BufferGeometry, color: string) => s.add(geo.rotateY(Math.atan2(h.dx, h.dz)).translate(h.x, 0, h.z), color)
+function mouseHoles(s: Shapes, house: House) {
+  for (const h of house.holes) {
+    const put = (geo: THREE.BufferGeometry, color: string) => s.add(geo.rotateY(h.dz > 0 ? 0 : Math.PI).translate(h.x, 0, h.z), color)
     const arch = (r: number, y: number, depth: number) => {
       const shape = new THREE.Shape()
       shape.moveTo(-r, 0); shape.lineTo(-r, y); shape.absarc(0, y, r, Math.PI, 0, true); shape.lineTo(r, 0)
@@ -234,42 +237,46 @@ function mouseHoles(s: Shapes) {
   }
 }
 
-function exitAndCage(s: Shapes) {
-  const { window: win, cage } = HOUSE
-  s.box(0.18, 0.35, win.z - 1.7, 0.4, 0.6, win.z + 1.7, '#f2e6cb').box(0.18, 3.6, win.z - 1.7, 0.4, 3.9, win.z + 1.7, '#f2e6cb')
-  for (const z of [win.z - 1.6, win.z, win.z + 1.6]) s.box(0.18, 0.4, z - 0.1, 0.36, 3.8, z + 0.1, '#f2e6cb')
-  s.box(0.2, 0, win.z - 1.1, 1, 0.35, win.z + 1.1, '#d9573f')
+function exitAndCage(s: Shapes, h: House) {
+  const { window: win, cage } = h
+  // Built facing south, then turned to whichever wall it sits in.
+  const at = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: string) => {
+    const a = win.z + win.dz * (z0 - 0.4), b = win.z + win.dz * (z1 - 0.4)
+    s.box(win.x + x0, y0, Math.min(a, b), win.x + x1, y1, Math.max(a, b), c)
+  }
+  at(-1.7, 0.35, 0.18, 1.7, 0.6, 0.4, '#f2e6cb'); at(-1.7, 3.6, 0.18, 1.7, 3.9, 0.4, '#f2e6cb')
+  for (const x of [-1.6, 0, 1.6]) at(x - 0.1, 0.4, 0.18, x + 0.1, 3.8, 0.36, '#f2e6cb')
+  at(-1.1, 0, 0.2, 1.1, 0.35, 1, '#d9573f')
   const steel = '#93a1b8'
   s.on(cage, 0, 0.12, '#5b6780').on(cage, 3.9, 4.15, '#5b6780')
   for (let x = cage.x0; x <= cage.x1 + 0.01; x += 0.45) for (const z of [cage.z0, cage.z1]) s.cyl(x, z, 0.06, 0.06, 0.1, 4, steel, 5)
   for (let z = cage.z0; z <= cage.z1 + 0.01; z += 0.45) for (const x of [cage.x0, cage.x1]) s.cyl(x, z, 0.06, 0.06, 0.1, 4, steel, 5)
-  s.box(40.2, 1.2, cage.z1 + 0.05, 40.9, 1.9, cage.z1 + 0.25, '#ffcf5c')
+  s.box(cage.x1 + 0.05, 1.2, h.cageOut.z - 0.35, cage.x1 + 0.25, 1.9, h.cageOut.z + 0.35, '#ffcf5c')
 }
 
 /** The cat's bed. */
-function basket(s: Shapes) {
-  const { x, z } = HOUSE.basket
+function basket(s: Shapes, { basket: { x, z } }: House) {
   s.add(new THREE.TorusGeometry(1.35, 0.3, 6, 16).rotateX(Math.PI / 2).translate(x, 0.32, z), '#b98a54').cyl(x, z, 1.3, 1.3, 0.05, 0.22, '#d9573f', 16)
 }
 
-export interface World { group: THREE.Group; doors: (open: boolean[], dt: number) => void; sack: THREE.Object3D }
+export interface World { group: THREE.Group; doors: (open: boolean[], dt: number) => void; sack: THREE.Object3D; dispose: () => void }
 
-export function buildWorld(): World {
+export function buildWorld(h: House): World {
   const group = new THREE.Group()
   const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
   const s = new Shapes()
-  floors(s)
-  walls(s)
-  furniture(s)
-  mouseHoles(s)
-  exitAndCage(s)
-  basket(s)
+  floors(s, h)
+  walls(s, h)
+  furniture(s, h)
+  mouseHoles(s, h)
+  exitAndCage(s, h)
+  basket(s, h)
   group.add(s.mesh(solid))
 
   // Things that glow: night sky in the exit window, and moonlight lying on the floors.
   const glow = new Shapes()
-  const wz = HOUSE.window.z
-  glow.box(0.2, 0.6, wz - 1.6, 0.27, 3.6, wz + 1.6, '#4a6fd0').add(new THREE.CircleGeometry(0.42, 14).rotateY(Math.PI / 2).translate(0.29, 2.9, wz + 0.8), '#fff3d1')
+  const win = h.window, sky = win.z - win.dz * 0.16
+  glow.box(win.x - 1.6, 0.6, sky - 0.03, win.x + 1.6, 3.6, sky + 0.03, '#4a6fd0').add(new THREE.CircleGeometry(0.42, 14).rotateY(win.dz > 0 ? 0 : Math.PI).translate(win.x + 0.8, 2.9, sky + win.dz * 0.05), '#fff3d1')
   group.add(glow.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })))
   const beams = new Shapes()
   const beam = (x: number, z: number, w: number, d: number) => {
@@ -279,7 +286,8 @@ export function buildWorld(): World {
       beams.add(g.translate(x + (i - 0.5) * (w / 2), 0.08, z + (j - 0.5) * (d / 2)), '#6f8fe0')
     }
   }
-  beam(3.6, wz, 4, 3.4); beam(9.5, 2.4, 5, 3.2); beam(30, 11.6, 5, 2.6); beam(24.5, 28.5, 4.5, 4); beam(22, 18.2, 4, 2); beam(57, 13, 3.4, 4); beam(51.5, 28, 3, 4)
+  beam(win.x, win.z + win.dz * 3.6, 4, 3.4)
+  for (const r of h.rooms) if (r.kind !== 'hall' && r.kind !== 'exit') beam(r.x0 + 16.5, (r.z0 + r.z1) / 2 + 1, 4.5, 3.4)
   const beamMesh = beams.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }))
   group.add(beamMesh)
 
@@ -289,11 +297,13 @@ export function buildWorld(): World {
     .box(0.35, 4.1, -0.17, 2.6, 7.2, 0.17, '#c97c4f')
     .ball(2.65, 3.7, 0.25, 0.17, '#ffcf5c').ball(2.65, 3.7, -0.25, 0.17, '#ffcf5c')
     .geometry()
-  const pivots = HOUSE.doors.map((d) => {
+  const pivots = h.doors.map((d) => {
     const m = new THREE.Mesh(doorGeo, solid)
     m.position.set(d.axis === 'x' ? d.x0 : (d.x0 + d.x1) / 2, 0, d.axis === 'x' ? (d.z0 + d.z1) / 2 : d.z0)
     m.userData.shut = d.axis === 'x' ? 0 : -Math.PI / 2
-    m.rotation.y = m.userData.shut + (d.startOpen ? 1.45 : 0)
+    // Doors open into the rooms, never across the hall.
+    m.userData.swing = d.axis === 'x' && d.z0 > h.d / 2 ? -1.45 : 1.45
+    m.rotation.y = m.userData.shut + (d.startOpen ? m.userData.swing : 0)
     group.add(m)
     return m
   })
@@ -303,35 +313,37 @@ export function buildWorld(): World {
   sack.add(new THREE.LatheGeometry(profile, 12), '#b99762').cyl(0, 0, 0.36, 0.36, 1.66, 1.82, '#7a2f3f', 10)
   sack.box(-0.08, 0.4, 1.12, 0.08, 1.25, 1.24, '#5f3823').box(-0.32, 1.02, 1.12, 0.32, 1.14, 1.22, '#5f3823').box(-0.32, 0.76, 1.16, 0.32, 0.88, 1.27, '#5f3823').box(-0.32, 0.5, 1.16, 0.32, 0.62, 1.29, '#5f3823')
   const sackMesh = sack.mesh(solid)
-  sackMesh.position.set(HOUSE.sack.x, 0, HOUSE.sack.z)
-  sackMesh.rotation.y = Math.PI * 0.75
+  sackMesh.position.set(h.sack.x, 0, h.sack.z)
+  sackMesh.rotation.y = win.dz > 0 ? -0.5 : Math.PI + 0.5
   group.add(sackMesh)
 
   return {
     group,
     sack: sackMesh,
+    dispose() { group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose() } }) },
     doors(open, dt) {
       pivots.forEach((m, i) => {
-        const want = m.userData.shut + (open[i] ? 1.45 : 0)
+        const want = m.userData.shut + (open[i] ? m.userData.swing : 0)
         m.rotation.y += (want - m.rotation.y) * Math.min(1, dt * 9)
       })
     },
   }
 }
 
-export function buildLights(scene: THREE.Scene) {
+/** Three warm lamps that follow the player to the nearest rooms, so a big house costs no more than a small one. */
+export function buildLights(scene: THREE.Scene): (h: House, x: number, z: number) => void {
   scene.background = new THREE.Color('#0d0f2b')
-  scene.fog = new THREE.Fog('#11143a', 14, 52)
+  scene.fog = new THREE.Fog('#11143a', 16, 60)
   scene.add(new THREE.HemisphereLight('#c9ccff', '#6a4a50', 1.9))
   const moon = new THREE.DirectionalLight('#bcd0ff', 1.3)
   moon.position.set(-20, 30, 12)
   scene.add(moon)
-  const warm = (x: number, y: number, z: number, power: number, range: number) => {
-    const l = new THREE.PointLight('#ffb056', power, range, 1.4)
-    l.position.set(x, y, z)
-    scene.add(l)
+  const lamps = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffb056', 60, 24, 1.4); scene.add(l); return l })
+  return (h, x, z) => {
+    const spots = h.rooms.flatMap((r) => (r.kind === 'hall' ? [] : [{ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }]))
+    spots.map((p) => ({ ...p, d: Math.hypot(p.x - x, p.z - z) })).sort((a, b) => a.d - b.d).slice(0, 3).forEach((p, i) => {
+      lamps[i].position.set(p.x, 8, p.z)
+      lamps[i].intensity = 95 * Math.max(0, 1 - p.d / 42)
+    })
   }
-  warm(30, 8, 8, 75, 24)
-  warm(10.5, 8, 9, 60, 22)
-  warm(27, 8, 25, 50, 20)
 }

@@ -1,5 +1,5 @@
 import { C } from '../shared/constants.ts'
-import { HOUSE } from '../shared/house.ts'
+import { LAYOUTS, houseOf } from '../shared/house.ts'
 import { TRAPS, names, trapNames, type LootKind, type RoomInfo, type Snap, type TrapKind } from '../shared/sim.ts'
 import { COLORS } from './actors.ts'
 import type { Controls } from './input.ts'
@@ -31,6 +31,7 @@ const art: Record<LootKind | TrapKind | 'mic' | 'micoff' | 'crouch' | 'jump' | '
   spoon: '<ellipse cx="12" cy="7" rx="4" ry="5.5" fill="#e9eefc"/><path d="M11 12h2l.6 10h-3.2z" fill="#c3cdea"/>',
   painting: '<path d="M2 4h20v16H2z" fill="#ffc83d"/><path d="M5 7h14v10H5z" fill="#7fc4d8"/><path d="M5 14l5-4 4 4 2-2 3 3v2H5z" fill="#3f9a62"/>',
   harp: '<path d="M6 21V4c5 0 5 5 11 3v3L8 21z" fill="none" stroke="#ffc83d" stroke-width="2.6" stroke-linejoin="round"/>',
+  toy: '<circle cx="11" cy="11" r="8" fill="#ff5fa2"/><path d="M4 9c5-1 10 1 13 6M7 4c3 3 5 8 4 15M17 17c2 3 4 3 5 2" fill="none" stroke="#ffd3e4" stroke-width="1.8" stroke-linecap="round"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   micoff: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M4 3l16 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   crouch: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -146,15 +147,18 @@ export class UI {
     } }, icon('share'), 'Invite friends')
     const mic = h('button', { class: 'btn plain mic', onclick: () => this.voice.toggle() })
     this.micLook(mic, true)
-    const modes = [['computer', 'Computer'], ['turns', 'We take turns']] as const
-    const who = h('div', { class: 'who-kid' }, h('span', {}, 'Who plays the kid?'),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Who plays the kid?' }, ...modes.map(([m, text]) => h('button', { class: i.mode === m ? 'on' : '', 'aria-pressed': String(i.mode === m), disabled: !host, onclick: () => this.net.send('mode', m) }, text))))
+    const pick = <T extends string>(title: string, key: string, now: T, options: [T, string][]) => h('div', { class: 'option' }, h('span', {}, title),
+      h('div', { class: 'seg', role: 'group', 'aria-label': title }, ...options.map(([v, text]) => h('button', { class: now === v ? 'on' : '', 'aria-pressed': String(now === v), disabled: !host, onclick: () => this.net.send('setup', { [key]: v }) }, text))))
+    const setup = h('div', { class: 'setup' },
+      pick('House', 'map', i.mapPick, [['auto', 'Auto'], ...Object.entries(LAYOUTS).map(([id, l]) => [id, l.name] as [any, string])]),
+      h('p', {}, `${LAYOUTS[i.map].name}: ${LAYOUTS[i.map].blurb} and a hall, ${LAYOUTS[i.map].chores[0]} chores on night 1.${i.mapPick === 'auto' ? ' Auto grows with the crew.' : ''}`),
+      pick('Traps', 'traps', i.trapLevel, [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']]),
+      pick('The kid', 'mode', i.mode, [['computer', 'Computer'], ['turns', 'We take turns']]))
     this.root.replaceChildren(
       h('main', { class: 'lobby' },
         h('section', { class: 'card crew' },
           h('div', { class: 'coderow' }, h('div', {}, h('small', {}, 'Room code'), h('strong', { class: 'bigcode' }, i.code)), share),
           h('ul', { class: 'players' }, ...i.players.map((p) => h('li', { class: p.connected ? '' : 'away' }, dot(p.color), h('span', {}, p.name), p.id === i.host ? h('em', {}, 'host') : null, p.id === i.you ? h('em', {}, 'you') : null))),
-          who,
           h('div', { class: 'row' },
             host
               ? h('button', { class: 'btn main', disabled: need > 0, onclick: () => { this.sound.unlock(); goFullscreen(); this.net.send('start') } }, need > 0 ? `Need ${need} more player${need > 1 ? 's' : ''}` : 'Start the heist')
@@ -162,12 +166,13 @@ export class UI {
             mic,
             h('button', { class: 'btn quiet', onclick: () => this.leave() }, 'Leave'))),
         h('section', { class: 'card rules' },
+          h('h2', {}, host ? 'Tonight' : 'Tonight, picked by the host'), setup,
           h('h2', {}, 'The job'),
           h('ul', {},
             h('li', {}, h('b', {}, 'Fill the sack'), ' by the window before Mom is home. Miss the quota and no burglar gets paid.'),
             h('li', {}, h('b', {}, 'Or fill your pockets.'), ' All yours, but it does not count for the quota.'),
             h('li', {}, h('b', {}, 'Make a mess.'), ' It keeps the kid busy. With no chores left he hunts you.'),
-            h('li', {}, h('b', {}, 'Mind the cat.'), ' Smash or spill something and it comes for you. Eaten means out for 2 minutes.'),
+            h('li', {}, h('b', {}, 'Mind the cat.'), ' Smashing and spilling wakes it. Throw a cat toy to distract it. If it eats you, scratch its belly to get out sooner.'),
             h('li', {}, h('b', {}, 'Hide'), ' in mouse holes or crouch under furniture. Jump over traps.')))),
       this.toasts, this.notice)
   }
@@ -192,15 +197,15 @@ export class UI {
   // ---- Heads-up display ----
 
   private makeHud(kid: boolean) {
-    const use = h('button', { class: 'act', tabindex: -1 })
+    const use = h('button', { class: 'act', tabindex: -1, 'data-key': 'E or click' })
     const label = h('span', {})
     use.append(h('i', {}), label)
     hold(use, (on) => this.controls.press(on))
-    const crouch = h('button', { class: 'round crouch', 'aria-label': 'Crouch' }, icon('crouch'))
+    const crouch = h('button', { class: 'round crouch', 'aria-label': 'Crouch', 'data-key': 'C' }, icon('crouch'))
     tap(crouch, () => (this.controls.crouch = !this.controls.crouch))
-    const jump = h('button', { class: 'round jump', 'aria-label': 'Jump' }, icon('jump'))
+    const jump = h('button', { class: 'round jump', 'aria-label': 'Jump', 'data-key': 'Space' }, icon('jump'))
     hold(jump, (on) => this.controls.jump(on))
-    const pockets = Array.from({ length: kid ? TRAPS.length : C.pockets }, (_, i) => { const b = h('button', { class: 'pocket', 'aria-label': `Pocket ${i + 1}` }); tap(b, () => this.controls.pocket(i)); return b })
+    const pockets = Array.from({ length: kid ? TRAPS.length : C.pockets }, (_, i) => { const b = h('button', { class: 'pocket', 'aria-label': `Pocket ${i + 1}`, 'data-key': String(i + 1) }); tap(b, () => this.controls.pocket(i)); return b })
     const mic = h('button', { class: 'round mic' })
     tap(mic, () => this.voice.toggle())
     const sack = h('b', {}), seen = h('small', {}), time = h('b', {}), night = h('small', {})
@@ -247,7 +252,7 @@ export class UI {
     u.el.dataset.cat = c === 'hunting' || c === 'waking' ? 'awake' : c === 'asleep' && s.meter >= C.stirAt ? 'stir' : 'calm'
     u.el.dataset.danger = hunted || chased ? 'me' : ''
     u.fill.style.transform = `scaleX(${c === 'asleep' ? s.meter / 100 : c === 'hunting' || c === 'waking' ? 1 : 0})`
-    this.set(u.cat, c === 'asleep' ? (s.meter >= C.stirAt ? 'Cat is stirring. Hush!' : 'Cat asleep') : c === 'waking' ? 'The cat is awake!' : c === 'hunting' ? (s.cat.prey ? `Cat is after ${nameOf(s.cat.prey)}!` : 'Cat is prowling') : c === 'eating' ? 'Cat is chewing…' : 'Cat is going back to bed')
+    this.set(u.cat, c === 'asleep' ? (s.meter >= C.stirAt ? 'Cat is stirring. Hush!' : 'Cat asleep') : c === 'waking' ? 'The cat is awake!' : c === 'hunting' ? (s.cat.prey ? `Cat is after ${nameOf(s.cat.prey)}!` : 'Cat is prowling') : c === 'playing' ? 'Cat is playing with a toy' : c === 'eating' ? 'Cat is chewing…' : 'Cat is going back to bed')
     this.set(u.boy, u.kid ? '' : k.act === 'chasing' ? `Kid is chasing ${nameOf(k.chase)}!` : k.act === 'looking' ? 'Kid heard something' : k.act === 'resting' ? 'Kid is taking a break' : k.act === 'free' ? 'Kid has no chores. He is hunting!' : k.job ? `Kid: ${k.job.toLowerCase()}, ${k.left} left` : `Kid: ${k.left} chore${k.left === 1 ? '' : 's'} left`)
     u.boy.classList.toggle('hot', k.act === 'chasing' || k.act === 'free')
 
@@ -257,7 +262,7 @@ export class UI {
     u.use.classList.toggle('hold', !!t?.hold)
     u.use.style.setProperty('--p', String(me.hold))
     const inHole = me.hole !== null
-    u.use.hidden = me.status === 'escaped' || me.status === 'spectator' || me.status === 'eaten'
+    u.use.hidden = me.status === 'escaped' || me.status === 'spectator'
     u.crouch.hidden = me.status !== 'free' || inHole
     u.crouch.classList.toggle('on', this.controls.crouch)
     u.jump.hidden = me.status !== 'free'
@@ -267,10 +272,10 @@ export class UI {
     else this.pocketSlots(u.pockets, me)
     u.pockets[0].parentElement!.hidden = !(u.kid ? me.status === 'kid' : me.status === 'free')
     this.set(u.banner,
-      me.status === 'caged' ? `Caged! The lock gives way in ${me.backIn}. Rattle for help, or for revenge.`
-      : me.status === 'eaten' ? `Swallowed! The cat coughs you up in ${Math.floor(me.backIn / 60)}:${String(me.backIn % 60).padStart(2, '0')}`
+      me.status === 'caged' ? `Caged! The lock gives way in ${me.backIn}. Rattling is faster, but he hears it.${me.shakers > 1 ? ` ${me.shakers} of you at once!` : ''}`
+      : me.status === 'eaten' ? `Swallowed! Out in ${Math.floor(me.backIn / 60)}:${String(me.backIn % 60).padStart(2, '0')}. Hold to scratch its belly${me.shakers > 1 ? `, ${me.shakers} of you at once!` : me.shakers ? ', it is working!' : '.'}`
       : me.stuck ? `Stuck for ${me.stuck}! A friend can free you.`
-      : inHole ? `Safe in the walls: ${HOUSE.holes[me.hole!].room}. Arrow for the next hole.`
+      : inHole ? `Safe in the walls: ${houseOf(i.map).holes[me.hole!].room}. Arrow for the next hole.`
       : me.status === 'escaped' ? (this.watching ? `You got out. Watching ${this.watching}, tap to switch.` : 'You got out.')
       : me.status === 'spectator' ? `You join in next night. ${this.watching ? `Watching ${this.watching}.` : ''}`
       : u.kid && me.tired ? 'Out of breath, walk for a moment' : '')
@@ -280,12 +285,13 @@ export class UI {
     const holding = me.held !== null
     slots.forEach((b, k) => {
       const it = me.pockets[k]
-      const key = it ? it.kind + it.value : holding ? 'open' : ''
+      const inHand = me.home === k
+      const key = it ? it.kind + it.value : inHand ? 'hand' : holding ? 'open' : ''
       if (this.last.get(b) === key) return
       this.last.set(b, key)
-      b.className = `pocket ${it ? 'full' : ''} ${!it && holding ? 'ready' : ''}`
-      b.replaceChildren(...(it ? [icon(it.kind), h('b', {}, `$${it.value}`)] : holding ? [h('small', {}, 'Hide it')] : []))
-      b.setAttribute('aria-label', it ? `Pocket ${k + 1}: ${names[it.kind]} $${it.value}` : `Pocket ${k + 1}, empty`)
+      b.className = `pocket ${it ? 'full' : ''} ${!it && holding ? 'ready' : ''} ${inHand ? 'hand' : ''}`
+      b.replaceChildren(...(it ? [icon(it.kind), h('b', {}, it.value ? `$${it.value}` : 'toy')] : inHand ? [h('small', {}, 'in hand')] : holding ? [h('small', {}, 'Store')] : []))
+      b.setAttribute('aria-label', it ? `Pocket ${k + 1}: ${names[it.kind]}${it.value ? ` $${it.value}` : ''}` : `Pocket ${k + 1}, empty`)
     })
   }
 
