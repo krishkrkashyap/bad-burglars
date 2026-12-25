@@ -95,7 +95,7 @@ describe('room', () => {
     await until(() => b.info().host === b.info().you)
     expect(b.info().players.find((p) => p.id === you)!.connected).toBe(false)
     const again = await join(a.room.roomId, 'Ann', a.key)
-    await until(() => again.info()?.you === you && again.info().players.every((p) => p.connected))
+    await until(() => again.info()?.you === you && again.info().players.every((p) => p.connected) && again.snap())
     expect(again.snap().me.status).toBe('free')
   })
   it('moves the burglar to a second tab with the same key and closes the first', async () => {
