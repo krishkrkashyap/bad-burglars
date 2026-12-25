@@ -1,12 +1,13 @@
 import { defineRoom, defineServer, matchMaker, ServerError } from 'colyseus'
 import express from 'express'
+import type { Server } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { HeistRoom } from './room.ts'
 
 // Codes are short, so guessing them has to be slow.
 const WINDOW = 60_000
-const LIMIT = { create: 10, joinById: 40 } as const
-const hits = new Map<string, number[]>()
+const LIMIT = { create: 20, joinById: 60 } as const
+export const hits = new Map<string, number[]>()
 setInterval(() => {
   const old = Date.now() - WINDOW
   for (const [k, times] of hits) if (times.every((t) => t < old)) hits.delete(k)
@@ -29,6 +30,13 @@ controller.invokeMethod = async (method: string, room: string, options: any, aut
   return invoke(method, room, options, auth)
 }
 
+/** The address a request really came from. Headers are only believed when a proxy or tunnel on this machine set them. */
+export function realIp(remote: string | undefined, forwarded: string | string[] | undefined): string {
+  const local = !remote || /^(::1|127\.|::ffff:127\.)/.test(remote)
+  const hop = local ? String(forwarded ?? '').split(',').pop()!.trim() : ''
+  return hop || remote || 'local'
+}
+
 export const server = defineServer({
   rooms: { heist: defineRoom(HeistRoom) },
   greet: false,
@@ -36,3 +44,11 @@ export const server = defineServer({
     app.use(express.static(fileURLToPath(new URL('../dist', import.meta.url)), { maxAge: '1h', setHeaders: (res, path) => { if (path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache') } }))
   },
 })
+
+export async function listen(port: number) {
+  await server.listen(port)
+  const http = (server.transport as unknown as { server: Server }).server
+  http.prependListener('request', (req) => {
+    req.headers['x-real-ip'] = realIp(req.socket.remoteAddress, req.headers['x-forwarded-for'])
+  })
+}

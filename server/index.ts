@@ -1,9 +1,9 @@
 import { networkInterfaces } from 'node:os'
-import { server } from './app.ts'
+import { listen } from './app.ts'
 import { voiceReady } from './voice.ts'
 
 const port = Number(process.env.PORT) || 2567
-await server.listen(port)
+await listen(port)
 
 const lan = Object.values(networkInterfaces()).flat().filter((a) => a?.family === 'IPv4' && !a.internal).map((a) => `http://${a!.address}:${port}`)
 console.log(`Bad Burglars is running on http://localhost:${port}`)

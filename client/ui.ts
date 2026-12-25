@@ -58,6 +58,7 @@ export class UI {
   private last = new Map<HTMLElement, string>()
 
   constructor(private net: Net, private controls: Controls, private sound: Sound, private voice: Voice) {
+    voice.onProblem = (text) => this.toast(text)
     voice.onChange = () => { if (net.info) this.info(net.info, true) }
   }
 
@@ -277,7 +278,7 @@ export class UI {
     const order = [...r.rows].sort((a, b) => worth(a) - worth(b))
     const rows = order.map((p) => h('li', { class: p.status },
       dot(p.color), h('span', { class: 'who' }, p.name),
-      h('span', { class: 'stolen' }, ...(p.status === 'caged' ? [h('em', {}, 'left in the cage')] : p.pockets.length ? p.pockets.map((l) => h('span', { class: 'item' }, icon(l.kind), `$${l.value}`)) : [h('em', {}, 'empty pockets')])),
+      h('span', { class: 'stolen' }, ...(p.status === 'away' ? [h('em', {}, 'missed the night')] : p.status === 'caged' ? [h('em', {}, 'left in the cage')] : p.pockets.length ? p.pockets.map((l) => h('span', { class: 'item' }, icon(l.kind), `$${l.value}`)) : [h('em', {}, 'empty pockets')])),
       h('b', { class: 'earned' }, `+$${p.earned}`), h('b', { class: 'money' }, `$${p.money}`)))
     const foot = h('div', { class: 'row foot' })
     this.root.replaceChildren(

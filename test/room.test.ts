@@ -1,15 +1,16 @@
 import { Client, type Room } from '@colyseus/sdk'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { HeistRoom } from '../server/room.ts'
 import type { RoomInfo, Snap } from '../shared/sim.ts'
 
 process.env.PORT = '25679'
-const { server } = await import('../server/app.ts')
+const { hits, listen, realIp, server } = await import('../server/app.ts')
 const { cleanName, readInput } = await import('../server/room.ts')
 const { matchMaker } = await import('colyseus')
 
 const url = 'http://localhost:25679'
-beforeAll(async () => { await server.listen(25679) })
+beforeAll(async () => { await listen(25679) })
+beforeEach(() => hits.clear())
 afterAll(async () => { await server.gracefullyShutdown(false) })
 
 let n = 0
@@ -121,7 +122,46 @@ describe('room', () => {
   })
 })
 
+describe('reveal', () => {
+  it('stays up for the last player when the other one leaves', async () => {
+    const a = await create()
+    const b = await join(a.room.roomId)
+    a.room.send('start')
+    await until(() => b.info().phase === 'night')
+    inside(a).game.time = 0
+    await until(() => b.info().phase === 'end')
+    a.room.send('quit')
+    await until(() => b.info().players.length === 1)
+    expect(b.info().phase).toBe('end')
+    expect(b.info().reveal!.rows).toHaveLength(2)
+    b.room.send('start')
+    await until(() => b.info().phase === 'lobby')
+  })
+  it('closes only the broken room when the rules crash', async () => {
+    const a = await create(), b = await create()
+    let closed = 0
+    a.room.onLeave((code) => (closed = code))
+    inside(a).game.players = null as any
+    await until(() => closed)
+    b.room.send('start')
+    await until(() => b.info().phase === 'lobby')
+  })
+})
+
 describe('input checks', () => {
+  it('trusts address headers only from a local proxy, and only its own entry', () => {
+    expect(realIp('203.0.113.9', '1.1.1.1')).toBe('203.0.113.9')
+    expect(realIp('127.0.0.1', '1.1.1.1, 198.51.100.7')).toBe('198.51.100.7')
+    expect(realIp('::1', undefined)).toBe('::1')
+  })
+  it('limits room creation per address, whatever headers a script sends', async () => {
+    const codes: number[] = []
+    for (let i = 0; i < 32; i++) {
+      const r = await fetch(`${url}/matchmake/create/heist`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `9.9.9.${i}` }, body: JSON.stringify({ name: 'x', key: newKey() }) })
+      codes.push(r.status)
+    }
+    expect(codes.filter((c) => c === 429).length).toBeGreaterThan(10)
+  })
   it('cleans names', () => {
     expect(cleanName('  A\u0000 very\n long name  ')).toBe('A very long')
     expect(cleanName(5)).toBe('')

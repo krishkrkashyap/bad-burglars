@@ -12,6 +12,8 @@ export class Sound {
 
   /** Must be called from a tap: browsers keep audio locked until then. */
   unlock() {
+    // Without audio support the game simply stays silent.
+    if (typeof AudioContext === 'undefined') return
     if (!this.ctx) {
       this.ctx = new AudioContext()
       this.out = this.ctx.createGain()

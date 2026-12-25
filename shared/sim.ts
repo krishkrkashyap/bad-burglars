@@ -53,7 +53,7 @@ export interface Giant extends Vec {
   pause: number
 }
 
-export interface RevealRow { id: string; name: string; color: number; status: Status; pockets: { kind: LootKind; value: number }[]; earned: number; money: number }
+export interface RevealRow { id: string; name: string; color: number; status: 'escaped' | 'caged' | 'away'; pockets: { kind: LootKind; value: number }[]; earned: number; money: number }
 export interface Reveal { success: boolean; sack: number; quota: number; share: number; rows: RevealRow[]; last: boolean }
 
 export interface Game {
@@ -155,6 +155,7 @@ export function returnPlayer(g: Game, id: string) {
   p.gone = false
   p.connected = true
   p.input = null
+  p.voice = 0
   p.ack = 0
   p.used = true
   g.roomVersion++
@@ -196,6 +197,8 @@ export function startNight(g: Game) {
   g.phase = 'night'
   g.reveal = null
   g.time = C.nightLength
+  // Someone who left last night must not be paid again, or keep loot numbers that now mean other items.
+  for (const p of g.players) if (p.gone) Object.assign(p, { status: 'spectator', pockets: Array(C.pockets).fill(null), held: null, target: null })
   const crew = active(g)
   g.crew = crew.length
   crew.forEach(resetForNight)
@@ -244,14 +247,15 @@ function endNight(g: Game) {
   const out = g.players.filter((p) => p.status === 'escaped')
   const success = sack >= g.quota && out.length > 0
   const share = success ? Math.floor(sack / out.length) : 0
-  const rows = g.players.filter((p) => !(p.gone && p.status === 'spectator') && p.status !== 'spectator').map((p): RevealRow => {
-    const status = p.status === 'escaped' ? 'escaped' : 'caged'
+  const last = !success || g.night >= C.nights
+  // The final standings also list players who missed the night but still have money.
+  const rows = g.players.filter((p) => p.status !== 'spectator' || (last && p.money > 0)).map((p): RevealRow => {
+    const status = p.status === 'escaped' ? 'escaped' : p.status === 'spectator' ? 'away' : 'caged'
     const pockets = p.pockets.filter((id) => id !== null).map((id) => ({ kind: g.loot[id].kind, value: g.loot[id].value }))
     const earned = success && status === 'escaped' ? share + pockets.reduce((n, l) => n + l.value, 0) : 0
     p.money += earned
     return { id: p.id, name: p.name, color: p.color, status, pockets, earned, money: p.money }
   })
-  const last = !success || g.night >= C.nights
   g.reveal = { success, sack, quota: g.quota, share, rows, last }
   g.phase = last ? 'end' : 'reveal'
   g.revealT = C.revealLength
@@ -349,19 +353,19 @@ export function targetFor(g: Game, p: Player): Target | null {
   const held = lootById(g, p.held)
   let best: Target | null = null
   let bestScore = Infinity
-  const consider = (at: Vec, reach: number, t: Target, bias = 0) => {
+  const consider = (at: Vec, reach: number, t: Target, bias = 0, inSight = false) => {
     const d = dist(p, at)
     const f = facing(p, at)
     if (d > reach || (f < 0.35 && d > 0.7)) return
     const score = d + (1 - f) * 2 + bias
-    if (score < bestScore) { bestScore = score; best = t }
+    if (score < bestScore && (!inSight || lineOfSight(p, at, g.doors))) { bestScore = score; best = t }
   }
   const stashFrom = held?.big ? C.sackReach + 1 : C.sackReach
   if (held && !(held.big && held.by.length < 2)) consider(HOUSE.sack, stashFrom, { act: 'stash', id: 0, label: `Put in sack $${held.value}`, hold: 0 }, -1)
   if (held?.big) return best ?? { act: 'drop', id: held.id, label: held.by.length < 2 ? 'Let go (need a friend)' : 'Drop', hold: 0 }
 
   consider(HOUSE.window, 2.2, { act: 'escape', id: 0, label: 'Escape', hold: C.holdEscape })
-  if (g.players.some((q) => q.status === 'caged' && !q.gone)) consider(nearest(p, HOUSE.cage), 1.8, { act: 'free', id: 0, label: 'Free friend', hold: C.holdFree }, -1)
+  if (g.players.some((q) => q.status === 'caged' && !q.gone)) consider(nearest(p, HOUSE.cage), 1.8, { act: 'free', id: 0, label: 'Free friend', hold: C.holdFree }, -1, true)
   for (const d of HOUSE.doors) {
     if (d.extra && !g.doors.extra) continue
     const open = g.doors.open[d.id]
@@ -372,10 +376,10 @@ export function targetFor(g: Game, p: Player): Target | null {
   if (!held) {
     for (const l of g.loot) {
       if (l.at !== 'floor' && !(l.big && l.at === 'held' && l.by.length === 1)) continue
-      consider(l, l.big ? C.reach + 0.5 : C.reach, { act: 'grab', id: l.id, label: `${l.big ? 'Lift' : 'Grab'} ${names[l.kind]} $${l.value}`, hold: 0 })
+      consider(l, l.big ? C.reach + 0.5 : C.reach, { act: 'grab', id: l.id, label: `${l.big ? 'Lift' : 'Grab'} ${names[l.kind]} $${l.value}`, hold: 0 }, 0, true)
     }
     if (g.sack.some((id) => !g.loot[id].big)) consider(HOUSE.sack, C.sackReach, { act: 'take', id: 0, label: 'Take from sack', hold: C.holdTake })
-    if (p.shoveCd <= 0) for (const q of g.players) if (q !== p && q.status === 'free' && !q.gone) consider(q, 1.6, { act: 'shove', id: q.id, label: `Shove ${q.name}`, hold: 0 }, 0.4)
+    if (p.shoveCd <= 0) for (const q of g.players) if (q !== p && q.status === 'free' && !q.gone) consider(q, 1.6, { act: 'shove', id: q.id, label: `Shove ${q.name}`, hold: 0 }, 0.4, true)
   }
   return best ?? (held ? { act: 'drop', id: held.id, label: 'Drop', hold: 0 } : null)
 }

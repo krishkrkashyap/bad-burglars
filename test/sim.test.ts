@@ -296,6 +296,50 @@ describe('leaving', () => {
   })
 })
 
+describe('across nights', () => {
+  it('does not pay a leaver again, nor crash on their old pockets', () => {
+    const g = start(3)
+    sackFull(g, 300)
+    const [a, b, c] = g.players
+    a.pockets = [g.loot.length - 2, 0, 1]
+    escape(g, a)
+    removePlayer(g, a.id)
+    escape(g, b); escape(g, c)
+    const paid = a.money
+    expect(paid).toBeGreaterThan(100)
+    startNight(g)
+    g.loot = []
+    g.sack = []
+    sackFull(g, 400)
+    escape(g, b); escape(g, c)
+    expect(a.money).toBe(paid)
+    expect(b.money).toBe(100 + 200)
+    returnPlayer(g, a.id)
+    expect(() => viewFor(g, a)).not.toThrow()
+  })
+  it('lists a rich player who missed the last night in the final standings', () => {
+    const g = start(3)
+    const a = g.players[0]
+    a.money = 900
+    g.night = 3
+    sackFull(g, 5000)
+    removePlayer(g, a.id)
+    returnPlayer(g, a.id)
+    escape(g, g.players[1]); escape(g, g.players[2])
+    expect(g.phase).toBe('end')
+    expect(g.reveal!.rows.find((r) => r.id === a.id)).toMatchObject({ status: 'away', earned: 0, money: 900 })
+  })
+  it('does not reach through walls', () => {
+    const g = start(2)
+    only(g, { x: 4, z: 14.9 })
+    place(g.players[0], { x: 4, z: 13.4 }, { x: 4, z: 15 })
+    place(g.players[1], { x: 4.2, z: 14.9 })
+    tap(g, 'p0')
+    expect(g.players[0].held).toBe(null)
+    expect(g.players[0].target).toBe(null)
+  })
+})
+
 describe('whole night with bots', () => {
   it.each([[2, 1], [2, 2], [5, 3], [10, 4], [10, 5]])('%i players can finish (seed %i)', (n, seed) => {
     const g = start(n, seed)

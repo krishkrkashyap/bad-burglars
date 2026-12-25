@@ -1,7 +1,7 @@
 # Bad Burglars: Design Spec
 
 Date: 2026-12-25
-Status: awaiting user review
+Status: built, awaiting playtest on real phones
 
 ## 1. Summary
 
@@ -114,7 +114,7 @@ The wake meter runs from 0 to 100 and is visible to everyone.
 - Chunky low-poly, moonlit blue rooms, a warm glow on loot. Burglars are round blobs with striped shirts and masks, each in its own colour, with names shown at close range.
 - One single-storey house: exit room, hall, living room, kitchen with the cage, bedroom, plus two extra rooms for 5 or more players.
 - Sound carries the giant's state: snoring, silence, then footsteps that grow louder and shake the camera.
-- Models and sounds come from CC0 packs. Sources are recorded in the repo.
+- Models and sounds are generated in code, so there are no asset files or licences.
 
 ## 5. Architecture
 
@@ -123,7 +123,7 @@ TypeScript throughout, in three parts:
 | Part | Purpose | Depends on |
 |---|---|---|
 | `shared` | Game rules as pure functions, constants, house floor plan, message types | nothing |
-| `server` | Rooms, connections, running the rules, sending state | `shared`, Colyseus |
+| `server` | Rooms, connections, running the rules, sending each player a filtered snapshot | `shared`, Colyseus |
 | `client` | Rendering, input, sound, screens | `shared`, Three.js, Vite, Colyseus client, LiveKit client |
 
 - **The rules are 2D.** The world is drawn in 3D, but positions, walls, sight lines and the giant's pathfinding use a flat floor plan. There is no physics engine. Collision is circles against wall segments and boxes.
@@ -133,7 +133,7 @@ TypeScript throughout, in three parts:
 ### 5.1 Data flow
 
 1. The client sends inputs (move direction, look angle, crouch, button) to the server, up to 20 times a second.
-2. The server validates them, steps the rules at 20 ticks a second and sends state changes.
+2. The server validates them, steps the rules at 20 ticks a second and sends each player a snapshot of what they may know.
 3. The client predicts its own movement using the same `shared` movement function and corrects itself when the server disagrees. Other players and the giant are drawn slightly in the past and interpolated.
 
 ### 5.2 What is secret
@@ -153,6 +153,7 @@ TypeScript throughout, in three parts:
 
 - Voice runs through a LiveKit relay. The game server issues access tokens only to players in the room.
 - During a night, volume falls to silence at 10 metres. In the lobby and the reveal everyone hears everyone. Escaped players hear free burglars but are not heard by them.
+- Without LiveKit keys the game runs normally: the mic still wakes the giant, but friends are not heard.
 - Volume is applied through Web Audio gain, because iOS ignores volume set directly on media elements.
 - Each phone measures its own mic level and sends a loudness number from 0 to 1, clamped by the server, for the wake meter.
 - Nothing is recorded. A player who refuses the mic can still play, silently.

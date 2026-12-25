@@ -63,7 +63,7 @@ export class HeistRoom extends Room {
       if (!this.isHost(client)) return
       const g = this.game
       if (g.phase === 'lobby' && active(g).filter((p) => p.connected).length >= MIN_PLAYERS) startMatch(g)
-      else if (g.phase === 'reveal') startNight(g)
+      else if (g.phase === 'reveal') this.tooFew() ? toLobby(g) : startNight(g)
       else if (g.phase === 'end') toLobby(g)
     })
     this.onMessage('quit', (client) => {
@@ -133,6 +133,13 @@ export class HeistRoom extends Room {
     this.closeIfEmpty()
   }
 
+  /** A bug in one room must not take the whole server down with it. */
+  onUncaughtException(err: Error, where: string) {
+    if (err.cause instanceof ServerError) return
+    console.error(`room ${this.roomId}, ${where}:`, err)
+    if (where === 'setTimestep') this.disconnect()
+  }
+
   onDispose() {
     codes.delete(this.roomId)
   }
@@ -152,9 +159,12 @@ export class HeistRoom extends Room {
     removePlayer(this.game, seat.id)
     this.seats = this.seats.filter((s) => this.game.players.some((p) => p.id === s.id))
     this.pickHost()
-    if (this.game.phase !== 'lobby' && active(this.game).length < MIN_PLAYERS) toLobby(this.game)
+    // During a reveal the remaining player gets to read it first. See tick().
+    if (this.game.phase === 'night' && this.tooFew()) toLobby(this.game)
     this.closeIfEmpty()
   }
+
+  private tooFew = () => active(this.game).length < MIN_PLAYERS
 
   private pickHost() {
     const here = active(this.game).filter((p) => p.connected)
@@ -178,6 +188,7 @@ export class HeistRoom extends Room {
         p.input = { ...b, mx: (a.mx + b.mx) / 2, mz: (a.mz + b.mz) / 2, use: a.use || b.use, pocket: a.pocket >= 0 ? a.pocket : b.pocket }
       } else p.input = s.queue.shift() ?? null
     }
+    if (g.phase === 'reveal' && g.revealT <= C.tick && this.tooFew()) toLobby(g)
     step(g, C.tick)
 
     const roomChanged = g.roomVersion !== this.sentRoom

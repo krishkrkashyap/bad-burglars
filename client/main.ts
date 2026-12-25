@@ -153,7 +153,8 @@ async function keepAwake() {
   try { wakeLock ??= await (navigator as any).wakeLock?.request('screen'); wakeLock?.addEventListener('release', () => (wakeLock = null)) } catch { /* not supported, or battery saver */ }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.screen === 'hud') keepAwake() })
-addEventListener('pointerdown', () => sound.unlock())
+// A finished tap is what iPhones accept as permission to play sound. Capture, because buttons stop these events.
+for (const t of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(t, () => sound.unlock(), { capture: true })
 
 // ---- Frame loop ----
 
@@ -240,8 +241,9 @@ function frame(now: number) {
 }
 
 const back = Net.recent()
+const invite = new URLSearchParams(location.search).get('room')?.toUpperCase()
 ui.home()
-if (back) net.join(back.code, back.name).catch(() => {})
+if (back && (!invite || invite === back.code)) net.join(back.code, back.name).catch(() => {})
 requestAnimationFrame(frame)
 
 // Read-only handles for the browser tests.

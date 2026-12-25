@@ -27,9 +27,9 @@
 
 ## Tasks
 
-- [ ] 1. Rules: constants, house, sim, bot. Check: `test/sim.test.ts` covers every rule listed in spec section 8, and bots finish a night with 2 and 10 players.
-- [ ] 2. Server: room, codes, rejoin, limits. Check: `test/room.test.ts` covers join by code, rejoin, host handover, room full, bad input, hidden pockets.
-- [ ] 3. Client: controls, world, actors, screens, sound. Check: typecheck, build, and a two-browser run with screenshots.
-- [ ] 4. Voice: mic loudness, LiveKit proximity audio. Check: loudness raises the meter in a browser with a fake mic.
-- [ ] 5. Load check with 10 bots, code review, README with run and phone instructions.
+- [x] 1. Rules: constants, house, sim, bot. Check: `test/sim.test.ts` covers every rule listed in spec section 8, and bots finish a night with 2 and 10 players.
+- [x] 2. Server: room, codes, rejoin, limits. Check: `test/room.test.ts` covers join by code, rejoin, host handover, room full, bad input, hidden pockets.
+- [x] 3. Client: controls, world, actors, screens, sound. Check: typecheck, build, and a two-browser run with screenshots.
+- [x] 4. Voice: mic loudness, LiveKit proximity audio. Check: loudness raises the meter in a browser with a fake mic.
+- [x] 5. Load check with 10 bots, code review, README with run and phone instructions.
 - [ ] 6. On real phones, by the user: controls feel good, 30 fps or better.

@@ -12,12 +12,14 @@ export class Voice {
   /** True while connected to the voice relay. */
   relay = false
   onChange = () => {}
+  onProblem = (_: string) => {}
   private track: MediaStreamTrack | null = null
   private meter: AnalyserNode | null = null
   private room: VoiceRoom | null = null
   private joining = false
   private speakers = new Map<string, { gain: GainNode; pan: StereoPannerNode; el: HTMLAudioElement; src: AudioNode }>()
   private sent = 0
+  private asking = false
 
   constructor(private net: Net, private sound: Sound) {
     net.onVoice = (ticket) => this.connect(ticket)
@@ -32,11 +34,14 @@ export class Voice {
       this.track!.enabled = this.mic === 'on'
       return this.onChange()
     }
+    if (this.asking) return
     if (!Voice.possible) { this.mic = 'blocked'; return this.onChange() }
+    this.asking = true
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      this.track = stream.getAudioTracks()[0]
-      this.track.addEventListener('ended', () => { this.mic = 'off'; this.track = null; this.meter = null; this.onChange() })
+      const track = (this.track = stream.getAudioTracks()[0])
+      // A phone call or a withdrawn permission ends the track.
+      track.addEventListener('ended', () => { if (this.track === track) { this.stopMic(); this.onChange() } })
       this.sound.unlock()
       const ctx = this.sound.ctx!
       this.meter = ctx.createAnalyser()
@@ -48,6 +53,7 @@ export class Voice {
     } catch {
       this.mic = 'blocked'
     }
+    this.asking = false
     this.onChange()
   }
 
@@ -59,7 +65,17 @@ export class Voice {
     setTimeout(() => { if (!this.room) this.joining = false }, 10_000)
   }
 
+  private stopMic() {
+    if (this.track) {
+      this.room?.localParticipant.unpublishTrack(this.track).catch(() => {})
+      this.track.stop()
+    }
+    this.track = this.meter = null
+    this.mic = 'off'
+  }
+
   leave() {
+    this.stopMic()
     this.room?.disconnect()
     this.drop()
   }
@@ -85,6 +101,7 @@ export class Voice {
     } catch (e) {
       console.warn('voice relay unavailable', e)
       this.drop()
+      this.onProblem('Voice chat is down. The game goes on without it.')
     }
     this.onChange()
   }
@@ -98,7 +115,8 @@ export class Voice {
   private hear(id: string, track: MediaStreamTrack) {
     this.silence(id)
     this.sound.unlock()
-    const ctx = this.sound.ctx!
+    const ctx = this.sound.ctx
+    if (!ctx) return
     const stream = new MediaStream([track])
     // Chrome only feeds remote audio into Web Audio while a media element also plays it.
     const el = new Audio()
@@ -146,6 +164,7 @@ export class Voice {
   }
 
   private report() {
+    if (this.net.status !== 'on') { this.sent = -1; return }
     let level = 0
     if (this.meter && this.mic === 'on') {
       const buf = new Float32Array(this.meter.fftSize)
