@@ -42,11 +42,12 @@ All numbers live in `shared/constants.ts` and are tuned from playtests.
 
 ### 2.3 The kid
 
-- Does more chores in a bigger house and on later nights, see 2.8. Each takes 9 seconds of work.
+- Does more chores in a bigger house and on later nights, see 2.11. Each takes 9 seconds of work.
 - Steered by the computer he does messes first, goes to look at sounds he hears, chases burglars he sees, and runs out of breath after 5.5 seconds. Someone he failed to catch he ignores for a while. With no chores left he roams the house hunting.
 - He sees worse while working, and on the earlier nights. Crouching makes burglars harder to see.
 - Caught burglars drop everything and go into the cage. A friend can free them in 5 noisy seconds. After 60 seconds the lock gives way by itself, sooner when prisoners rattle it. Each one rattling adds to the speed.
-- A player as the kid does chores, sets traps, catches burglars and pokes them out of mouse holes. Mom pays an allowance for chores done, burglars still inside at the end, and a failed robbery. If that player drops out, the computer takes over.
+- After a catch he rests, then does chores away from the cage and notices nobody for 9 seconds, so friends get a chance to help.
+- A player as the kid does chores, mends the fuse, checks paper cups, sets traps, catches burglars and pokes them out of mouse holes. Mom pays an allowance for chores done, burglars still inside at the end, and a failed robbery. If that player drops out, the computer takes over.
 
 ### 2.4 Mischief
 
@@ -78,7 +79,25 @@ Traps can be jumped over or disarmed. Honey cannot be disarmed.
 - Walking is silent, running is not. Jumping reaches 1.3 metres, and toy blocks lead up to tables, the counter and the bed.
 - Crouching fits under low furniture. Connected mouse holes hide a burglar completely and lead to other rooms.
 
-### 2.8 Houses and host options
+### 2.8 Secret missions
+
+- Each burglar gets one private goal per night, such as shoving a certain friend twice, putting nothing in the sack, or being the last one out. Missions differ within a crew.
+- Done and escaped pays 40, 60 or 80, depending on the night, if the night succeeds.
+- Nobody else is told until the morning reveal, which shows every mission and whether it was done.
+
+### 2.9 Power cut
+
+- One fuse box hangs in the hall. Pulling the fuse takes 1.5 seconds and darkens the house for up to 20 seconds. It can be pulled again after 70 seconds.
+- In the dark the kid sees less than half as far and stops his chores to mend the fuse. The cat sees as well as ever.
+
+### 2.10 Paper cups
+
+- A few cups stand around the house. A burglar under one who sits still for half a second is ignored by the kid and the cat.
+- Moving in the kid's sight, or getting in while he looks, gives it away. He also lifts a cup where he heard a noise, and sometimes one next to a finished chore.
+- A player who is the kid sees all cups alike and has to check them. An empty cup that was checked is gone.
+- Under a cup a burglar crawls and can do nothing else. A shove knocks it off.
+
+### 2.11 Houses and host options
 
 | House | Rooms besides the hall | Chores per night | Minutes | Auto picks it for |
 |---|---|---|---|---|

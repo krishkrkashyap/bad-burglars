@@ -87,7 +87,7 @@ class Burglar {
     this.body.rotation.x = p.moving === 2 ? 0.16 : 0
     this.feet.forEach((f, i) => { const k = i ? swing : -swing; f.position.z = k * 0.2; f.position.y = Math.max(0, k) * 0.1 })
     this.tag.visible = tags && this.group.position.distanceTo(eye) < 11
-    this.tag.position.y = 1.6 * this.squash + 0.15
+    this.tag.position.y = p.cup ? 1.55 : 1.6 * this.squash + 0.15
   }
 
   dispose() {

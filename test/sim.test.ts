@@ -658,6 +658,13 @@ describe('friends as the kid', () => {
     tick(g, { [kid.id]: { yaw: Math.PI / 2, use: true } }, 0.6)
     expect(a.status).toBe('caged')
   })
+  it('gets his attention back after a catch', () => {
+    const g = start(3, 1, 'turns')
+    capture(g, g.players.find((p) => p.status === 'free')!)
+    expect(g.kid.calm).toBeGreaterThan(0)
+    tick(g, {}, C.kid.pause + C.kid.calm + 1)
+    expect(g.kid.calm).toBe(0)
+  })
   it('is not told who is in a mouse hole, but can poke them out', () => {
     const g = start(2, 1, 'turns')
     const kid = g.players.find((p) => p.status === 'kid')!, a = g.players.find((p) => p.status === 'free')!
@@ -830,6 +837,9 @@ describe('secret missions', () => {
     const shove = (q: Player) => { a.shoveCd = 0; place(a, { x: 8, z: 28 }, { x: 9, z: 28 }); place(q, { x: 9, z: 28 }); tap(g, 'p0'); place(q, { x: 3, z: 33 }) }
     place(b, { x: 3, z: 33 }); shove(c); expect(a.mission!.done).toBe(0)
     shove(b); shove(b); expect(a.mission!.done).toBe(2)
+    give(g, 'p0', 'shove', 2, 'p1')
+    b.status = 'escaped'
+    shove(c); shove(c); expect(a.mission!.done).toBe(2)
     give(g, 'p0', 'selfish', 1)
     a.held = 0; Object.assign(g.loot[0], { at: 'held', by: ['p0'] })
     place(a, { x: 13, z: 36.4 }, HOUSE.sack)
@@ -893,6 +903,24 @@ describe('paper cups', () => {
     g.chores = [{ id: 0, label: 'x', x: 26.5, z: 20, need: 99, done: 0, prank: -1 }]
     tick(g, {}, 6)
     expect([a.status, g.kid.chase, g.cat.prey]).toEqual(['free', null, null])
+  })
+  it('keep what you do inside to yourself', () => {
+    const { g, a } = under()
+    g.loot.push({ id: 0, kind: 'ring', big: false, value: 50, at: 'pocket', by: [], x: 0, z: 0, y: 0 })
+    a.pockets[0] = 0
+    tick(g, { p0: { pocket: 0 } }); tick(g, { p0: { pocket: WHEEL.next } })
+    expect([a.held, a.pockets[0]]).toEqual([null, 0])
+    expect(lootInView(g)).toEqual([])
+  })
+  it('are not lifted through a wall', () => {
+    const { g, a } = under()
+    g.cups[0].who = null
+    g.cups[1] = { id: 1, x: 7.5, z: 16.9, y: 0, who: 'p0' }
+    Object.assign(a, { cup: 1, x: 7.5, z: 16.9, crouch: true, movedAt: g.clock - 5 })
+    g.chores = []
+    Object.assign(g.kid, { x: 7.5, z: 14.5, yaw: Math.PI, pause: 0, trapT: 1e9, mode: 'look', goal: { x: 7.5, z: 15.5 }, search: 0 })
+    tick(g, {}, 1.5)
+    expect(a.status).toBe('free')
   })
   it('give you away when you walk in his sight', () => {
     const { g, a } = under()

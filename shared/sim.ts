@@ -725,8 +725,8 @@ function perform(g: Game, p: Player, t: Target) {
         q.pockets[slot] = null
       }
       loseCup(g, q)
-      // If the target has left the game, anyone will do.
-      if (p.mission?.who === q.id || !active(g).some((o) => o.id === p.mission?.who)) credit(g, p, 'shove')
+      // If the target has left or is already out, anyone will do.
+      if (p.mission?.who === q.id || ['spectator', 'escaped'].includes(find(g, p.mission?.who ?? null)?.status ?? 'spectator')) credit(g, p, 'shove')
       p.shoveCd = C.shoveCooldown
       noise(g, 'shove', p)
       emit(g, 'shove', q, q.id)
@@ -962,7 +962,7 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   }
   if (g.phase !== 'night') return
   if (p.voice > C.voiceFloor && (p.status === 'free' || p.status === 'caged')) noise(g, 'voice', p, p.voice * dt, p.voice)
-  if (p.status === 'free' && p.hole === null && p.stuckBy === null && (input.pocket >= WHEEL.next || (input.pocket >= 0 && input.pocket < C.pockets))) pocketTap(g, p, input.pocket)
+  if (p.status === 'free' && p.hole === null && p.stuckBy === null && p.cup === null && (input.pocket >= WHEEL.next || (input.pocket >= 0 && input.pocket < C.pockets))) pocketTap(g, p, input.pocket)
   useButton(g, p, input, dt)
 }
 
@@ -1096,6 +1096,7 @@ function stepKidPlayer(g: Game, p: Player, input: Input, dt: number) {
   const k = g.kid
   k.trapT = Math.max(0, k.trapT - dt)
   k.pause = Math.max(0, k.pause - dt)
+  if (k.pause <= 0) k.calm = Math.max(0, k.calm - dt)
   k.act = 'walking'
   k.chase = null
   const to = k.pause > 0 ? { x: k.x, z: k.z, speed: 0 } : moveGiant(k, input, k.tired, g.house, dt)
@@ -1147,7 +1148,7 @@ function stepKidComputer(g: Game, dt: number) {
     } else if (goTo(g, k, k.goal, 'kid', k.hurry ? C.kid.run * 0.9 : C.kid.walk, dt)) {
       k.search = C.kid.search
       // Something was here. If there is a cup on the spot, he looks under it.
-      const near = g.cups.filter((o) => dist(o, k.goal!) < 1.5 && dist(o, k) < 3)[0]
+      const near = g.cups.filter((o) => dist(o, k.goal!) < 1.5 && dist(o, k) < 3 && g.house.lineOfSight(k, o, g.doors))[0]
       if (near) liftCup(g, near.id)
     }
     return

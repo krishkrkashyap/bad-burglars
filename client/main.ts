@@ -100,7 +100,7 @@ function localTick() {
   const len = Math.hypot(mx, mz)
   if (len > 1) { mx /= len; mz /= len }
   const input: Input = { seq: ++seq, mx: Math.round(mx * 1000) / 1000, mz: Math.round(mz * 1000) / 1000, yaw, crouch: controls.crouch, jump: c.jump, use: c.use, pocket: c.pocket }
-  if (c.pocket >= 0 && snap.me.status === 'free') sound.play('pocket', null)
+  if (c.pocket >= 0 && snap.me.status === 'free' && snap.me.cup === null) sound.play('pocket', null)
   net.input(input)
   prev = pos
   if (!canMove(snap)) return
