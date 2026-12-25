@@ -199,6 +199,9 @@ export class House {
   cageOut!: Vec
   kid!: Vec
   basket!: Vec
+  /** The fuse box on the hall wall, and where the kid stands to mend it. */
+  fuse!: Vec
+  fuseSpot!: Vec
   private grids = new Map<Walker, Uint8Array>()
   private doorCells: number[][] = []
 
@@ -228,6 +231,9 @@ export class House {
       else this.door('z', x, a, false)
     })
     for (let i = 0; i < cols; i++) this.hall(i, i * ROOM_W, z1, z2)
+    const mid = Math.floor(cols / 2) * ROOM_W + 14.5
+    this.fuse = { x: mid, z: z2 - 0.35 }
+    this.fuseSpot = { x: mid, z: z2 - 1.5 }
     this.doorCells = this.doors.map((d) => this.cells((p) => gap(p, d) < RADIUS.cat))
   }
 

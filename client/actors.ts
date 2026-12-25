@@ -77,6 +77,9 @@ class Burglar {
     this.phase += dt * (p.moving === 2 ? 17 : p.moving ? 10 : 0)
     const swing = p.moving ? Math.sin(this.phase) : 0
     this.squash += ((p.crouch ? 0.6 : 1) - this.squash) * Math.min(1, dt * 12)
+    // Under a cup only the name shows, and only to friends.
+    this.body.visible = this.shadow.visible = !p.cup
+    this.feet.forEach((f) => (f.visible = !p.cup))
     const talk = p.talk > 0.15 ? 1 + Math.sin(performance.now() / 45) * 0.05 : 1
     this.body.scale.set(2 - this.squash > 1.2 ? 1.15 : 1, this.squash * talk, 2 - this.squash > 1.2 ? 1.15 : 1)
     this.body.position.y = Math.abs(swing) * 0.07
@@ -339,6 +342,7 @@ export class Props {
   group = new THREE.Group()
   private items: { whole: THREE.Mesh; mess: THREE.Mesh; broke: number }[]
   private bits: THREE.InstancedMesh
+  private cups: THREE.InstancedMesh
   private flying: { x: number; y: number; z: number; vx: number; vy: number; vz: number; born: number; color: THREE.Color }[] = []
   private traps = new Map<number, THREE.Group>()
   private geo = new Map<TrapKind, THREE.BufferGeometry>()
@@ -357,7 +361,10 @@ export class Props {
     })
     this.bits = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.16), new THREE.MeshLambertMaterial(), 90)
     this.bits.frustumCulled = false
-    this.group.add(this.bits)
+    const cup = new Shapes().add(new THREE.CylinderGeometry(0.44, 0.62, 1.15, 14, 6).translate(0, 0.6, 0), '#fbfbf5', (_x, y) => (y > 0.45 && y < 0.95 ? '#e8503f' : '#fbfbf5')).add(new THREE.TorusGeometry(0.62, 0.05, 5, 16).rotateX(Math.PI / 2).translate(0, 0.06, 0), '#e9e4d2').box(-0.1, 0.05, 0.54, 0.1, 0.2, 0.66, '#14122e')
+    this.cups = new THREE.InstancedMesh(cup.geometry(), lambert, 24)
+    this.cups.frustumCulled = false
+    this.group.add(this.bits, this.cups)
     this.rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.82, 1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a3c', transparent: true, opacity: 0.75, depthWrite: false }), house.pranks.length)
     this.rings.frustumCulled = false
     this.group.add(this.rings)
@@ -381,6 +388,21 @@ export class Props {
       this.flying.push({ x, y: y + 0.15, z, vx: Math.cos(a) * v, vy: 2 + Math.random() * 3.6, vz: Math.sin(a) * v, born: now, color: new THREE.Color(color) })
     }
     if (this.flying.length > 90) this.flying.splice(0, this.flying.length - 90)
+  }
+
+  /** All cups look alike. Your own is left out, you are looking out of it. */
+  placeCups(cups: Snap['cups'], own: number | null) {
+    const o = new THREE.Object3D()
+    let n = 0
+    for (const c of cups) {
+      if (c.id === own || n >= 24) continue
+      o.position.set(c.x, c.y, c.z)
+      o.rotation.set(0, c.id * 1.7, 0)
+      o.updateMatrix()
+      this.cups.setMatrixAt(n++, o.matrix)
+    }
+    this.cups.count = n
+    this.cups.instanceMatrix.needsUpdate = true
   }
 
   dispose() {

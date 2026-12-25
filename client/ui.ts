@@ -173,7 +173,9 @@ export class UI {
             h('li', {}, h('b', {}, 'Or fill your pockets.'), ' All yours, but it does not count for the quota.'),
             h('li', {}, h('b', {}, 'Make a mess.'), ' It keeps the kid busy. With no chores left he hunts you.'),
             h('li', {}, h('b', {}, 'Mind the cat.'), ' Smashing and spilling wakes it. Throw a cat toy to distract it. If it eats you, scratch its belly to get out sooner.'),
-            h('li', {}, h('b', {}, 'Hide'), ' in mouse holes or crouch under furniture. Jump over traps.')))),
+            h('li', {}, h('b', {}, 'Your secret mission'), ' is on the left of the screen. Do it and get out for extra money. Everyone finds out in the morning.'),
+            h('li', {}, h('b', {}, 'Cut the power'), ' at the fuse box in the hall. For 20 seconds the kid sees very little.'),
+            h('li', {}, h('b', {}, 'Hide'), ' in mouse holes, under furniture, or under a paper cup if you sit still. Jump over traps.')))),
       this.toasts, this.notice)
   }
 
@@ -209,17 +211,18 @@ export class UI {
     const mic = h('button', { class: 'round mic' })
     tap(mic, () => this.voice.toggle())
     const sack = h('b', {}), seen = h('small', {}), time = h('b', {}), night = h('small', {})
+    const mission = h('div', { class: 'mission' })
     const fill = h('i', {}), cat = h('span', { class: 'cat' }), boy = h('span', { class: 'boy' }), banner = h('div', { class: 'banner' })
     const el = h('div', { class: `hud ${kid ? 'askid' : ''}` },
       h('div', { class: 'top' },
-        h('div', { class: 'stat' }, sack, seen),
+        h('div', { class: 'stat' }, sack, seen, mission),
         h('div', { class: 'wake' }, h('div', { class: 'bar' }, fill), cat, boy),
         h('div', { class: 'stat right' }, time, night)),
       banner,
       h('div', { class: 'aim' }),
       h('div', { class: 'pockets' }, ...pockets),
       mic, crouch, jump, use)
-    return { el, use, label, crouch, jump, pockets, mic, sack, seen, time, night, fill, cat, boy, banner, kid }
+    return { el, use, label, crouch, jump, pockets, mic, sack, seen, time, night, fill, cat, boy, banner, mission, kid }
   }
 
   private set(el: HTMLElement, text: string) {
@@ -245,6 +248,10 @@ export class UI {
     this.set(u.night, `until Mom is home, night ${i.night} of ${i.nights}`)
     u.time.classList.toggle('late', s.time <= C.momWarning)
 
+    const m = me.mission
+    this.set(u.mission, m ? `Secret: ${m.text}${m.need > 1 && !m.ok ? ` ${m.done}/${m.need}` : ''}` : '')
+    u.mission.classList.toggle('done', !!m?.ok)
+
     // The cat's bar, and one line about the kid.
     const c = s.cat.st
     const hunted = c === 'hunting' && s.cat.prey === i.you
@@ -253,7 +260,7 @@ export class UI {
     u.el.dataset.danger = hunted || chased ? 'me' : ''
     u.fill.style.transform = `scaleX(${c === 'asleep' ? s.meter / 100 : c === 'hunting' || c === 'waking' ? 1 : 0})`
     this.set(u.cat, c === 'asleep' ? (s.meter >= C.stirAt ? 'Cat is stirring. Hush!' : 'Cat asleep') : c === 'waking' ? 'The cat is awake!' : c === 'hunting' ? (s.cat.prey ? `Cat is after ${nameOf(s.cat.prey)}!` : 'Cat is prowling') : c === 'playing' ? 'Cat is playing with a toy' : c === 'eating' ? 'Cat is chewing…' : 'Cat is going back to bed')
-    this.set(u.boy, u.kid ? '' : k.act === 'chasing' ? `Kid is chasing ${nameOf(k.chase)}!` : k.act === 'looking' ? 'Kid heard something' : k.act === 'resting' ? 'Kid is taking a break' : k.act === 'free' ? 'Kid has no chores. He is hunting!' : k.job ? `Kid: ${k.job.toLowerCase()}, ${k.left} left` : `Kid: ${k.left} chore${k.left === 1 ? '' : 's'} left`)
+    this.set(u.boy, u.kid ? (s.dark ? `Power out, ${s.dark}s. Mend the fuse in the hall!` : '') : k.act === 'mending' ? `Dark for ${s.dark}s. Kid is looking for the fuse` : k.act === 'chasing' ? `Kid is chasing ${nameOf(k.chase)}!` : k.act === 'looking' ? 'Kid heard something' : k.act === 'resting' ? 'Kid is taking a break' : k.act === 'free' ? 'Kid has no chores. He is hunting!' : k.job ? `Kid: ${k.job.toLowerCase()}, ${k.left} left` : `Kid: ${k.left} chore${k.left === 1 ? '' : 's'} left`)
     u.boy.classList.toggle('hot', k.act === 'chasing' || k.act === 'free')
 
     const t = me.target
@@ -263,9 +270,9 @@ export class UI {
     u.use.style.setProperty('--p', String(me.hold))
     const inHole = me.hole !== null
     u.use.hidden = me.status === 'escaped' || me.status === 'spectator'
-    u.crouch.hidden = me.status !== 'free' || inHole
+    u.crouch.hidden = me.status !== 'free' || inHole || me.cup !== null
     u.crouch.classList.toggle('on', this.controls.crouch)
-    u.jump.hidden = me.status !== 'free'
+    u.jump.hidden = me.status !== 'free' || me.cup !== null
     const jumpKey = inHole ? 'next' : 'jump'
     if (this.last.get(u.jump) !== jumpKey) { this.last.set(u.jump, jumpKey); u.jump.replaceChildren(icon(jumpKey)); u.jump.setAttribute('aria-label', inHole ? 'Next mouse hole' : 'Jump') }
     if (u.kid) this.trapSlots(u.pockets, me.trapCd)
@@ -275,6 +282,7 @@ export class UI {
       me.status === 'caged' ? `Caged! The lock gives way in ${me.backIn}. Rattling is faster, but he hears it.${me.shakers > 1 ? ` ${me.shakers} of you at once!` : ''}`
       : me.status === 'eaten' ? `Swallowed! Out in ${Math.floor(me.backIn / 60)}:${String(me.backIn % 60).padStart(2, '0')}. Hold to scratch its belly${me.shakers > 1 ? `, ${me.shakers} of you at once!` : me.shakers ? ', it is working!' : '.'}`
       : me.stuck ? `Stuck for ${me.stuck}! A friend can free you.`
+      : me.cup !== null ? 'Just a paper cup. Sit still while they look, move when they do not.'
       : inHole ? `Safe in the walls: ${houseOf(i.map).holes[me.hole!].room}. Arrow for the next hole.`
       : me.status === 'escaped' ? (this.watching ? `You got out. Watching ${this.watching}, tap to switch.` : 'You got out.')
       : me.status === 'spectator' ? `You join in next night. ${this.watching ? `Watching ${this.watching}.` : ''}`
@@ -336,7 +344,8 @@ export class UI {
     const rows = order.map((p) => h('li', { class: p.status },
       dot(p.color), h('span', { class: 'who' }, p.name),
       h('span', { class: 'stolen' }, ...(p.status === 'away' ? [h('em', {}, 'missed the night')] : p.status === 'caged' ? [h('em', {}, 'still inside when Mom came')] : p.status === 'kid' ? [h('em', {}, 'the kid, paid by Mom')] : p.pockets.length ? p.pockets.map((l) => h('span', { class: 'item' }, icon(l.kind), `$${l.value}`)) : [h('em', {}, 'empty pockets')])),
-      h('b', { class: 'earned' }, `+$${p.earned}`), h('b', { class: 'money' }, `$${p.money}`)))
+      h('b', { class: 'earned' }, `+$${p.earned}`), h('b', { class: 'money' }, `$${p.money}`),
+      p.mission && h('span', { class: `secret ${p.mission.done ? 'done' : ''}` }, `Secret mission: ${p.mission.text}. ${p.mission.paid ? `Done, +$${p.mission.paid}` : p.mission.done ? 'Done, but not paid' : 'Failed'}`)))
     const foot = h('div', { class: 'row foot' })
     this.root.replaceChildren(
       h('main', { class: `morning ${r.success ? 'good' : 'bad'}` },

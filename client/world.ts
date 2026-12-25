@@ -254,6 +254,15 @@ function exitAndCage(s: Shapes, h: House) {
   s.box(cage.x1 + 0.05, 1.2, h.cageOut.z - 0.35, cage.x1 + 0.25, 1.9, h.cageOut.z + 0.35, '#ffcf5c')
 }
 
+/** The fuse box in the hall: a grey box with a red lever and a warning sign. */
+function fuseBox(s: Shapes, { fuse: { x, z } }: House) {
+  const w = z + 0.15
+  s.box(x - 0.6, 0.55, w - 0.35, x + 0.6, 2.25, w, '#8b9aa3').box(x - 0.5, 0.65, w - 0.4, x + 0.5, 2.15, w - 0.34, '#c3cdd6')
+  s.box(x + 0.62, 1.1, w - 0.3, x + 0.74, 1.3, w - 0.1, '#5b6780').box(x + 0.62, 1.2, w - 0.27, x + 0.74, 1.95, w - 0.14, '#e8503f').ball(x + 0.68, 2, w - 0.2, 0.13, '#e8503f')
+  s.add(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 3).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, 1.32, w - 0.42), '#ffc83d').box(x - 0.05, 1.28, w - 0.47, x + 0.05, 1.55, w - 0.44, '#14122e').box(x - 0.05, 1.15, w - 0.47, x + 0.05, 1.23, w - 0.44, '#14122e')
+  s.box(x - 0.08, 2.25, w - 0.2, x + 0.08, WALL_H, w - 0.05, '#5b6780')
+}
+
 /** The cat's bed. */
 function basket(s: Shapes, { basket: { x, z } }: House) {
   s.add(new THREE.TorusGeometry(1.35, 0.3, 6, 16).rotateX(Math.PI / 2).translate(x, 0.32, z), '#b98a54').cyl(x, z, 1.3, 1.3, 0.05, 0.22, '#d9573f', 16)
@@ -271,6 +280,7 @@ export function buildWorld(h: House): World {
   mouseHoles(s, h)
   exitAndCage(s, h)
   basket(s, h)
+  fuseBox(s, h)
   group.add(s.mesh(solid))
 
   // Things that glow: night sky in the exit window, and moonlight lying on the floors.
@@ -331,19 +341,25 @@ export function buildWorld(h: House): World {
 }
 
 /** Three warm lamps that follow the player to the nearest rooms, so a big house costs no more than a small one. */
-export function buildLights(scene: THREE.Scene): (h: House, x: number, z: number) => void {
+export function buildLights(scene: THREE.Scene): (h: House, x: number, z: number, dark?: number) => void {
   scene.background = new THREE.Color('#0d0f2b')
-  scene.fog = new THREE.Fog('#11143a', 16, 60)
-  scene.add(new THREE.HemisphereLight('#c9ccff', '#6a4a50', 1.9))
+  const fog = (scene.fog = new THREE.Fog('#11143a', 16, 60))
+  const sky = new THREE.HemisphereLight('#c9ccff', '#6a4a50', 1.9)
+  scene.add(sky)
   const moon = new THREE.DirectionalLight('#bcd0ff', 1.3)
   moon.position.set(-20, 30, 12)
   scene.add(moon)
   const lamps = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffb056', 60, 24, 1.4); scene.add(l); return l })
-  return (h, x, z) => {
+  /** dark goes from 0, lights on, to 1, power cut. */
+  return (h, x, z, dark = 0) => {
+    sky.intensity = 1.9 - 1.6 * dark
+    moon.intensity = 1.3 - 1.05 * dark
+    fog.near = 16 - 13 * dark
+    fog.far = 60 - 34 * dark
     const spots = h.rooms.flatMap((r) => (r.kind === 'hall' ? [] : [{ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }]))
     spots.map((p) => ({ ...p, d: Math.hypot(p.x - x, p.z - z) })).sort((a, b) => a.d - b.d).slice(0, 3).forEach((p, i) => {
       lamps[i].position.set(p.x, 8, p.z)
-      lamps[i].intensity = 95 * Math.max(0, 1 - p.d / 42)
+      lamps[i].intensity = 95 * Math.max(0, 1 - p.d / 42) * (1 - dark)
     })
   }
 }

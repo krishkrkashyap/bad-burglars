@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { botInput, newBot } from '../shared/bot.ts'
 import { C } from '../shared/constants.ts'
 import { LAYOUTS, dist, houseOf, mapFor, type Body, type MapId, type Vec } from '../shared/house.ts'
-import { WHEEL, addPlayer, capture, catReach, createGame, dropPlayer, eat, houseInfo, jobsLeft, kidReach, lootInView, makeMess, moveBurglar, noise, removePlayer, returnPlayer, sackValue, startMatch, startNight, step, viewFor, wakeCat, type Game, type Input, type Loot, type Mode, type Player, type TrapKind } from '../shared/sim.ts'
+import { WHEEL, addPlayer, capture, catReach, createGame, dropPlayer, eat, houseInfo, jobsLeft, kidReach, lootInView, makeMess, moveBurglar, noise, removePlayer, returnPlayer, sackValue, startMatch, startNight, step, viewFor, wakeCat, type Game, type Input, type Loot, type MissionKind, type Mode, type Player, type TrapKind } from '../shared/sim.ts'
 
 const HOUSE = houseOf('cottage')
 const MAPS = Object.keys(LAYOUTS) as MapId[]
@@ -17,7 +17,7 @@ const start = (n: number, seed = 1, mode: Mode = 'computer', map: MapId = 'cotta
   return g
 }
 /** A night where nobody hunts: no traps, the kid stands still, the cat sleeps. */
-const calm = (n: number) => { const g = start(n); g.traps = []; g.kid.pause = 1e9; return g }
+const calm = (n: number) => { const g = start(n); g.traps = []; g.cups = []; g.kid.pause = 1e9; g.players.forEach((p) => (p.mission = null)); return g }
 const input = (over: Partial<Input> = {}): Input => ({ seq: 1, mx: 0, mz: 0, yaw: 0, crouch: false, jump: false, use: false, pocket: -1, ...over })
 const lookAt = (p: Vec, t: Vec) => Math.atan2(t.x - p.x, t.z - p.z)
 const tick = (g: Game, inputs: Record<string, Partial<Input>> = {}, seconds: number = C.tick) => {
@@ -327,6 +327,20 @@ describe('the kid', () => {
 })
 
 describe('the cage', () => {
+  it('is not camped: after a catch the kid goes elsewhere and lets a friend help', () => {
+    const g = start(3)
+    g.traps = []; g.cups = []; g.kid.trapT = 1e9
+    only(g)
+    const [a, b, c] = g.players
+    c.hole = 3
+    Object.assign(g.kid, { x: 8.5, z: 12.5 })
+    capture(g, a)
+    place(b, HOUSE.cageOut, { x: 5, z: 14.2 })
+    tick(g, {}, C.kid.pause)
+    hold(g, 'p1', C.holdFree + 0.1)
+    expect([a.status, b.status]).toEqual(['free', 'free'])
+    expect(dist(g.kid, HOUSE.cageOut)).toBeGreaterThan(8)
+  })
   it('gives way by itself after a minute', () => {
     const g = calm(2)
     capture(g, g.players[0])
@@ -786,6 +800,142 @@ describe('the lazy cat', () => {
   })
 })
 
+describe('secret missions', () => {
+  const give = (g: Game, id: string, kind: MissionKind, need: number, who: string | null = null) => { const p = g.players.find((q) => q.id === id)!; p.mission = { kind, text: 'secret ' + kind, need, done: kind === 'selfish' ? 1 : 0, who, seen: [] }; return p }
+  it('everyone gets one, different while they last, and nobody else is told', () => {
+    const g = start(10, 5)
+    const kinds = g.players.map((p) => p.mission!.kind)
+    expect(new Set(kinds).size).toBe(10)
+    const [a, b] = g.players
+    expect(viewFor(g, a).me.mission!.text).toBe(a.mission!.text)
+    b.mission!.text = 'unique words'
+    expect(JSON.stringify(viewFor(g, a))).not.toContain('unique words')
+    expect(start(2, 1, 'turns').players.map((p) => !!p.mission).sort()).toEqual([false, true])
+  })
+  it('pays when done and out, and the reveal tells everybody', () => {
+    const g = calm(3)
+    const a = give(g, 'p0', 'power', 1), b = give(g, 'p1', 'power', 1), c = give(g, 'p2', 'last', 1)
+    a.mission!.done = 1
+    sackFull(g, 300)
+    escape(g, a); escape(g, b); escape(g, c)
+    const pay = C.mission.reward[0]
+    expect([a.money, b.money, c.money]).toEqual([100 + pay, 100, 100 + pay])
+    expect(g.reveal!.rows.map((r) => r.mission)).toEqual([{ text: 'secret power', done: true, paid: pay }, { text: 'secret power', done: false, paid: 0 }, { text: 'secret last', done: true, paid: pay }])
+  })
+  it('counts shoves of the right person, taking loot back, and staying selfish', () => {
+    const g = calm(3)
+    only(g, { x: 13, z: 35.8 })
+    const a = give(g, 'p0', 'shove', 2, 'p1')
+    const [, b, c] = g.players
+    const shove = (q: Player) => { a.shoveCd = 0; place(a, { x: 8, z: 28 }, { x: 9, z: 28 }); place(q, { x: 9, z: 28 }); tap(g, 'p0'); place(q, { x: 3, z: 33 }) }
+    place(b, { x: 3, z: 33 }); shove(c); expect(a.mission!.done).toBe(0)
+    shove(b); shove(b); expect(a.mission!.done).toBe(2)
+    give(g, 'p0', 'selfish', 1)
+    a.held = 0; Object.assign(g.loot[0], { at: 'held', by: ['p0'] })
+    place(a, { x: 13, z: 36.4 }, HOUSE.sack)
+    tap(g, 'p0')
+    expect(a.mission!.done).toBe(0)
+    give(g, 'p0', 'sneak', 2)
+    for (let i = 0; i < 2; i++) { hold(g, 'p0', C.holdTake + 0.1); tap(g, 'p0') }
+    expect(a.mission!.done).toBe(1) // the same coin twice counts once
+  })
+})
+
+describe('the power', () => {
+  it('goes out for 20 seconds, then the fuse needs to cool', () => {
+    const g = calm(2)
+    only(g)
+    const a = g.players[0]
+    place(a, { x: g.house.fuse.x, z: g.house.fuse.z - 1.1 }, g.house.fuse)
+    hold(g, 'p0', C.power.hold + 0.1)
+    expect(g.dark).toBeGreaterThan(19)
+    expect(viewFor(g, g.players[1]).dark).toBe(20)
+    tick(g, {}, C.power.out)
+    expect(g.dark).toBeLessThanOrEqual(0)
+    expect(a.target).toMatchObject({ act: 'locked' })
+    tick(g, {}, C.power.cool)
+    expect(a.target).toMatchObject({ act: 'fuse' })
+  })
+  it.each(MAPS)('sends the kid to the fuse box, who sees less on the way (%s)', (map) => {
+    const g = start(2, 1, 'computer', map)
+    g.traps = []; g.cups = []; g.kid.trapT = 1e9; g.kid.pause = 0
+    g.players.forEach((p) => (p.hole = 0))
+    Object.assign(g.kid, { x: g.house.fuse.x - 9, z: g.house.fuseSpot.z - 1 })
+    g.dark = C.power.out
+    tick(g, {}, 8)
+    expect(g.dark).toBe(0)
+    Object.assign(g.kid, { x: 25, z: 20, yaw: Math.PI / 2, mode: 'jobs', goal: null })
+    const p = g.players[0]
+    p.hole = null
+    const seenAt = (dark: number) => { g.dark = dark; g.kid.chase = null; g.kid.mode = 'jobs'; g.kid.act = 'walking'; Object.assign(g.kid, { x: 25, z: 20, yaw: Math.PI / 2 }); place(p, { x: 31, z: 20 }); tick(g); return g.kid.chase }
+    expect(seenAt(10)).toBe(null)
+    expect(seenAt(0)).toBe('p0')
+  })
+})
+
+describe('paper cups', () => {
+  const under = (n = 2) => {
+    const g = calm(n)
+    only(g)
+    g.cups = [{ id: 0, x: 30, z: 20, y: 0, who: null }, { id: 1, x: 12, z: 30, y: 0, who: null }]
+    const a = g.players[0]
+    g.players.slice(1).forEach((p) => (p.hole = 0))
+    place(a, { x: 29, z: 20 }, { x: 30, z: 20 })
+    tap(g, 'p0')
+    return { g, a }
+  }
+  it('fool the kid and the cat while you sit still', () => {
+    const { g, a } = under()
+    expect(a.cup).toBe(0)
+    tick(g, {}, 1)
+    Object.assign(g.kid, { x: 26, z: 20, yaw: Math.PI / 2, pause: 0, trapT: 1e9 })
+    Object.assign(g.cat, { st: 'hunting', t: 60, x: 34, z: 20 })
+    g.chores = [{ id: 0, label: 'x', x: 26.5, z: 20, need: 99, done: 0, prank: -1 }]
+    tick(g, {}, 6)
+    expect([a.status, g.kid.chase, g.cat.prey]).toEqual(['free', null, null])
+  })
+  it('give you away when you walk in his sight', () => {
+    const { g, a } = under()
+    tick(g, {}, 1)
+    g.chores = []
+    Object.assign(g.kid, { x: 26, z: 20, yaw: Math.PI / 2, pause: 0, mode: 'look', goal: { x: 26, z: 20 }, search: 9 })
+    tick(g, { p0: { mx: 1 } }, 0.3)
+    expect(g.kid.suspect).toBe('p0')
+    tick(g, {}, 4)
+    expect(a.status).toBe('caged')
+    expect(g.cups.map((c) => c.id)).toEqual([1])
+  })
+  it('come along slowly, fall off when shoved, and stay behind when thrown off', () => {
+    const { g, a } = under()
+    tick(g, { p0: { mx: 1, jump: true } }, 1)
+    expect(a.x).toBeGreaterThan(30.8)
+    expect(a.x).toBeLessThan(31.6)
+    expect(a.y).toBe(0)
+    expect(g.cups[0].x).toBeCloseTo(a.x)
+    const b = g.players[1]
+    b.hole = null
+    place(b, { x: a.x - 1, z: 20 }, a)
+    tap(g, 'p1')
+    expect([a.cup, g.cups[0].who]).toEqual([null, null])
+  })
+  it('look all the same to a player who is the kid, who has to check them', () => {
+    const g = start(2, 1, 'turns')
+    const kid = g.players.find((p) => p.status === 'kid')!, a = g.players.find((p) => p.status === 'free')!
+    g.traps = []; g.chores = []; g.kid.pause = 0
+    g.cups = [{ id: 0, x: 30, z: 20, y: 0, who: a.id }, { id: 1, x: 34, z: 20, y: 0, who: null }]
+    Object.assign(a, { cup: 0, x: 30, z: 20 })
+    const check = (x: number) => { Object.assign(g.kid, { x, z: 20 }); tick(g, { [kid.id]: { yaw: Math.PI / 2, use: false } }); tick(g, { [kid.id]: { yaw: Math.PI / 2, use: true } }, C.cup.check + 0.1) }
+    tick(g)
+    const v = viewFor(g, kid)
+    expect(v.players.map((p) => p.id)).toEqual([kid.id])
+    expect(v.cups.map((c) => Object.keys(c).join())).toEqual(['id,x,z,y', 'id,x,z,y'])
+    check(32.4)
+    expect(g.cups.map((c) => c.id)).toEqual([0])
+    check(28.4)
+    expect(a.status).toBe('caged')
+  })
+})
+
 describe('host options', () => {
   it('auto picks a bigger house for more players, with more chores', () => {
     expect([2, 4, 5, 7, 8, 10].map(mapFor)).toEqual(['cottage', 'cottage', 'house', 'house', 'mansion', 'mansion'])
@@ -871,6 +1021,7 @@ describe('whole night with bots', () => {
       for (const l of g.loot) if (l.at === 'held') for (const id of l.by) expect(g.players.find((p) => p.id === id)!.held).toBe(l.id)
       for (const p of [...g.players, g.kid, g.cat]) expect(Number.isFinite(p.x) && p.x > 0 && p.x < g.house.w && p.z > 0 && p.z < g.house.d).toBe(true)
       for (const p of g.players) expect(p.y >= 0 && p.y < 10).toBe(true)
+      for (const c of g.cups) expect(c.who === null || g.players.find((p) => p.id === c.who)!.cup === c.id).toBe(true)
     }
     expect(['reveal', 'end']).toContain(g.phase)
   })

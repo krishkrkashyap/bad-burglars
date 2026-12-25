@@ -88,7 +88,9 @@ export const C = {
     bored: 12, // ignores someone he could not get, unless they come close
     grab: 0.35,
     search: 3,
+    mercy: 4, // seconds he overlooks someone who just got out of the cage
     pause: 6, // proudly admiring a catch
+    calm: 9, // after that he does chores away from the cage and notices nobody, so friends get a chance to help
     pausePerExtra: 0.8, // longer for every burglar beyond four
     work: 9,
     mess: 12,
@@ -134,6 +136,24 @@ export const C = {
     hearsToy: 18,
     distracted: 8, // somebody else this close ends the game
   },
+
+  power: {
+    out: 20, // seconds of darkness, unless the kid mends the fuse first
+    cool: 70, // before it can be pulled again
+    hold: 1.5,
+    mend: 2.5,
+    eyes: 0.45, // how far the kid still sees. Cats do not mind the dark
+  },
+
+  cup: {
+    many: 0.7, // paper cups per room
+    settle: 0.5, // sit still this long and you are just a cup
+    check: 0.5,
+    curious: 0.3, // chance that the kid lifts a cup next to a finished chore
+    near: 4,
+  },
+
+  mission: { reward: [40, 60, 80], cupFor: 5, cupNear: 7 },
 
   voiceRange: 10,
   rejoinWindow: 60,

@@ -71,10 +71,11 @@ const canMove = (s: Snap) => (s.me.status === 'free' && s.me.hole === null) || s
 
 function predict(from: Body, i: Input, s: Snap): Body {
   if (s.me.status === 'kid') return s.me.mul ? { ...moveGiant(from, i, s.me.tired, house, C.tick), y: 0, vy: 0 } : from
-  return moveBurglar(from, i, myLoot(), s.me.mul, house, s.doors, C.tick)
+  return moveBurglar(from, s.me.cup !== null ? { ...i, crouch: true, jump: false } : i, myLoot(), s.me.mul, house, s.doors, C.tick)
 }
 
 net.onSnap = (s) => {
+  if (s.me.mission && snap?.me.mission && s.me.mission.text === snap.me.mission.text && s.me.mission.ok && !snap.me.mission.ok) { ui.toast(`Secret mission done! +$${s.me.mission.reward} if you get out`, 'gold'); sound.play('jobdone', null) }
   const jumped = !snap || snap.phase !== s.phase || snap.me.status !== s.me.status || snap.me.hole !== s.me.hole
   if (s.me.hole !== null && snap?.me.hole !== s.me.hole) { controls.yaw = house.holes[s.me.hole].dz > 0 ? 0 : Math.PI; controls.pitch = 0.1 }
   snap = s
@@ -148,6 +149,9 @@ function events() {
     if (e.k === 'smash' || e.k === 'spill' || e.k === 'tumble') ui.toast(asKid ? 'Something broke! One more chore.' : `${mine ? 'You' : who} made a mess: more work for the kid`)
     if (e.k === 'wake' && mine) ui.toast('The cat is coming for you!', 'bad')
     if (e.k === 'meow' && mine) ui.toast('The cat spotted you!', 'bad')
+    if (e.k === 'dark') ui.toast(mine ? 'Lights out! 20 seconds.' : asKid ? 'The power is out! Mend the fuse in the hall.' : 'Someone cut the power!')
+    if (e.k === 'light') ui.toast('The lights are back')
+    if (e.k === 'nocup' && asKid) ui.toast('Just a cup.')
     if (e.k === 'play') ui.toast(mine ? 'The cat forgot you. Go!' : 'The cat is busy with a toy')
     if (e.k === 'nope' && !asKid) ui.toast(TOUCH ? 'Tap a pocket to store it first' : 'Press 1, 2 or 3 to store it first')
     if (e.k === 'eaten') ui.toast(mine ? 'Gulp.' : `The cat ate ${who}`, 'bad')
@@ -189,6 +193,7 @@ for (const t of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListe
 let last = performance.now()
 let acc = 0
 let shake = 0
+let gloom = 0 // how dark a power cut has made it
 let eyeH = 1.12
 let watch = 0
 let seenTaps = 0
@@ -221,6 +226,7 @@ function frame(now: number) {
 
   const seen = between(now)
   document.body.classList.toggle('hole', snap?.me.hole != null && info?.phase === 'night')
+  document.body.classList.toggle('cup', snap?.me.cup != null && info?.phase === 'night')
   document.body.classList.toggle('belly', snap?.me.status === 'eaten' && info?.phase === 'night')
   if (!snap || !info || !seen || info.phase === 'lobby') {
     if (snap && info) voice.mix(snap, info, { ...pos, yaw: 0 })
@@ -229,6 +235,7 @@ function frame(now: number) {
     camera.position.set(basket.x - 7.5 + Math.cos(a) * 0.9, 2, basket.z - 2.5 + Math.sin(a) * 0.8)
     camera.lookAt(basket.x, 2, basket.z - 1.4 + Math.sin(a) * 0.6)
     lamps(house, basket.x, basket.z)
+    props.placeCups([], null)
     burglars.update([], () => undefined, null, dt, camera.position, house)
     pile.update([], null, () => null)
     props.update({ chores: [], traps: [], pranked: [] }, true)
@@ -267,7 +274,13 @@ function frame(now: number) {
   cat.group.visible = !inside
   cat.update(seen.cat, snap.players.some((p) => p.status === 'eaten'), dt)
   props.update(net.house, asKid)
-  lamps(house, view.x, view.z)
+  // Cups move with whoever is inside, so they are smoothed like everybody else.
+  const older = net.snaps.at(-2)?.s.cups
+  props.placeCups(snap.cups.map((c) => { const o = older?.find((q) => q.id === c.id); return o ? { ...c, x: (c.x + o.x) / 2, z: (c.z + o.z) / 2 } : c }), snap.me.cup)
+  gloom += ((snap.dark > 0 ? 1 : 0) - gloom) * Math.min(1, dt * (snap.dark > 0 ? 9 : 4))
+  lamps(house, view.x, view.z, gloom)
+  lantern.intensity = 5 + gloom * (asKid ? 16 : 5)
+  lantern.distance = asKid ? 15 : 11
   world.doors(snap.doors, dt)
   world.sack.scale.setScalar(0.75 + Math.min(0.6, (snap.me.sack / Math.max(1, info.quota)) * 0.45))
 
