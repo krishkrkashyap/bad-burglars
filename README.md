@@ -106,6 +106,10 @@ Every tunable number is in [`shared/constants.ts`](shared/constants.ts). Make th
 
 Ideas for new rooms, traps and secret missions are very welcome as issues or pull requests.
 
+## License
+
+[MIT](LICENSE). Use it, change it, share it.
+
 ---
 
 <div align="center">

@@ -2,6 +2,7 @@
   "name": "bad-burglars",
   "version": "1.0.0",
   "description": "First-person multiplayer party game for 2-10 friends in the browser. Rob a giant kid's house before his mom gets home, then rob your friends.",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "keywords": [
