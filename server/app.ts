@@ -1,4 +1,5 @@
 import { defineRoom, defineServer, matchMaker, ServerError } from 'colyseus'
+import { WebSocketTransport } from '@colyseus/ws-transport'
 import express from 'express'
 import type { Server } from 'node:http'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +41,8 @@ export function realIp(remote: string | undefined, forwarded: string | string[] 
 export const server = defineServer({
   rooms: { heist: defineRoom(HeistRoom) },
   greet: false,
+  // Snapshots repeat themselves a lot, so packing them roughly halves the traffic. Free hosting is paid for in gigabytes.
+  transport: new WebSocketTransport({ perMessageDeflate: { threshold: 200, zlibDeflateOptions: { level: 3, memLevel: 7 } } }),
   express: (app) => {
     app.use(express.static(fileURLToPath(new URL('../dist', import.meta.url)), { maxAge: '1h', setHeaders: (res, path) => { if (path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache') } }))
   },

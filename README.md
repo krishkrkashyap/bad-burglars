@@ -19,7 +19,9 @@ Browsers only allow the microphone on HTTPS pages. A tunnel gives you both:
 ngrok http 2567
 ```
 
-Share the `https://...` address, or press "Invite friends" in the lobby.
+Share the `https://...` address, or press "Invite friends" in the lobby. Friends see an ngrok warning page once and tap "Visit Site". It shows them this computer's public IP address.
+
+ngrok's free plan sends 1 GB a month. A full room of 10 uses about 0.14 GB an hour.
 
 ## Friends hearing each other
 
