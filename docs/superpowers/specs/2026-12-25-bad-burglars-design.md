@@ -60,7 +60,7 @@ The wake meter runs from 0 to 100 and is visible to everyone.
 | Source | Meter added |
 |---|---|
 | Walking or crouching | 0 |
-| Running | 2 per second |
+| Running | 3 per second |
 | Opening or closing a door while standing | 4 |
 | Dropping a small item | 5 |
 | Shove | 10 |
@@ -70,7 +70,7 @@ The wake meter runs from 0 to 100 and is visible to everyone.
 | Voice (milestone 4) | 0-6 per second, by loudness |
 
 - Every addition is multiplied by a player-count factor: 1.0 at 2 players, falling linearly to 0.4 at 10.
-- After 1 second without noise the meter drains by 3 per second.
+- After 1 second without noise the meter drains by 2 per second.
 - **Asleep** (below 70): snoring.
 - **Stirring** (70 and above): snoring stops. This is the warning.
 - **Awake** (100): the giant walks to the most recent noise and hunts for 45 seconds. New noises redirect him. The meter is frozen while he is awake.

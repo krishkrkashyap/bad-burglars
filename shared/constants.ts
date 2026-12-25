@@ -1,0 +1,66 @@
+// Every tunable number in the game. Distances in metres (burglar scale), times in seconds.
+export const C = {
+  tick: 1 / 20,
+  minPlayers: 2,
+  maxPlayers: 10,
+  extraRoomsAt: 5,
+
+  nights: 3,
+  nightLength: 360,
+  quotaPerPlayer: [100, 150, 200],
+  smallLootOfQuota: 1.25,
+  totalLootOfQuota: 2.5,
+  smallValue: [20, 60],
+  bigValue: [150, 300],
+
+  run: 4,
+  walk: 2.2,
+  crouch: 1.3,
+  carryBig: 1.8,
+  runStick: 0.85,
+  bodyRadius: 0.35,
+
+  pockets: 3,
+  reach: 1.7,
+  carryBreak: 4,
+  sackReach: 2.6,
+  sackSight: 14,
+
+  shoveCooldown: 3,
+  shovePush: 7,
+
+  holdTake: 2,
+  holdEscape: 2,
+  holdFree: 5,
+
+  noise: {
+    run: 3,
+    door: 4,
+    dropSmall: 5,
+    dropBig: 25,
+    shove: 10,
+    free: 4,
+    rattle: 10,
+    voice: 6,
+  },
+  voiceFloor: 0.15,
+  noiseFactorAt10: 0.4,
+  quietBeforeDrain: 1,
+  drain: 2,
+  stirAt: 70,
+  meterAfterHunt: 30,
+
+  giantRadius: 0.9,
+  giantSpeed: 4.3,
+  giantGetUp: 2.5,
+  giantHunt: 45,
+  giantSight: 12,
+  giantFeel: 4,
+  giantGrab: 2,
+  giantSearch: 3,
+  giantPause: 2,
+
+  voiceRange: 10,
+  rejoinWindow: 60,
+  revealLength: 45,
+}
