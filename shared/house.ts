@@ -1,21 +1,21 @@
 import { C } from './constants.ts'
 
-// The house as a flat floor plan: x to the east, z to the south.
-// Both collision and the 3D model are built from this data.
+// The house as a floor plan with heights: x to the east, z to the south, y up.
+// Collision, path finding and the 3D model are all built from this data.
 
 export interface Vec { x: number; z: number }
 export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Room extends Rect { id: string; extra?: boolean; loot: number }
 export interface Door extends Rect { id: number; axis: 'x' | 'z'; extra?: boolean; startOpen?: boolean }
-export type SolidKind = 'wardrobe' | 'fridge' | 'counter' | 'shelf' | 'leg' | 'crate' | 'clock' | 'tub' | 'plant'
-export interface Solid extends Rect { kind: SolidKind; h: number }
-export type CoverKind = 'bed' | 'sofa' | 'dresser' | 'bench' | 'desk'
-export interface Cover extends Rect { kind: CoverKind; h: number }
+export type Kind = 'wardrobe' | 'fridge' | 'counter' | 'shelf' | 'leg' | 'crate' | 'clock' | 'tub' | 'plant' | 'block' | 'table' | 'bed' | 'sofa' | 'dresser' | 'bench' | 'desk'
+/** Furniture fills the space between y0 and y1. Low furniture starts above the floor, so burglars can crawl under it. */
+export interface Box extends Rect { kind: Kind; y0: number; y1: number }
 
 const r = (x0: number, z0: number, x1: number, z1: number): Rect => ({ x0, z0, x1, z1 })
 const T = 0.2 // half wall thickness
+export const UNDER = 1.05 // clearance under low furniture
 
-/** Wall along x at height z, with gaps for doorways. */
+/** Wall pieces along a line, with gaps for doorways. */
 const wallX = (z: number, x0: number, x1: number, gaps: [number, number][] = []) => cut(x0, x1, gaps).map(([a, b]) => r(a - T, z - T, b + T, z + T))
 const wallZ = (x: number, z0: number, z1: number, gaps: [number, number][] = []) => cut(z0, z1, gaps).map(([a, b]) => r(x - T, a - T, x + T, b + T))
 function cut(a: number, b: number, gaps: [number, number][]): [number, number][] {
@@ -66,39 +66,98 @@ const doors: Door[] = [
   door(7, 'x', 52, 17, { extra: true }), // study to bathroom
 ]
 
-const solid = (kind: SolidKind, h: number, ...p: [number, number, number, number]): Solid => ({ kind, h, ...r(...p) })
-const legs = (x0: number, z0: number, x1: number, z1: number): Solid[] =>
-  [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].map(([x, z]) => solid('leg', 5, x - 0.4, z - 0.4, x + 0.4, z + 0.4))
+const solid = (kind: Kind, y1: number, ...p: [number, number, number, number]): Box => ({ kind, y0: 0, y1, ...r(...p) })
+const cover = (kind: Kind, y1: number, ...p: [number, number, number, number]): Box => ({ kind, y0: UNDER, y1, ...r(...p) })
+export const TABLE = 4 // height of a table top
+const table = (x0: number, z0: number, x1: number, z1: number): Box[] => [
+  { kind: 'table', y0: TABLE - 0.4, y1: TABLE, ...r(x0, z0, x1, z1) },
+  ...[[x0 + 0.5, z0 + 0.5], [x1 - 0.5, z0 + 0.5], [x0 + 0.5, z1 - 0.5], [x1 - 0.5, z1 - 0.5]].map(([x, z]) => solid('leg', TABLE - 0.4, x - 0.3, z - 0.3, x + 0.3, z + 0.3)),
+]
+/** Toy blocks: a staircase of jumps, each no higher than a burglar can hop. */
+const block = (y1: number, x: number, z: number): Box => solid('block', y1, x, z, x + 1.5, z + 1.5)
 
-/** Big tables: only the legs collide. The tops are drawn high above. */
-const tables: Rect[] = [r(6, 5, 13, 10), r(26, 4, 34, 9), r(48, 6, 55, 11)]
-
-const solids: Solid[] = [
-  ...tables.flatMap((t) => legs(t.x0, t.z0, t.x1, t.z1)),
-  solid('clock', 8, 0.3, 16, 1.8, 18),
-  solid('plant', 4, 41.5, 18, 43, 19.5),
+const boxes: Box[] = [
+  // Living room
+  ...table(8, 3.5, 13, 7.5),
+  block(1.1, 8, 7.6), block(2.1, 9.6, 7.6), block(3.1, 11.2, 7.6),
+  cover('sofa', 3, 1, 2, 4, 9),
+  cover('bench', 2.4, 15.5, 10.5, 18.5, 12.8),
   solid('shelf', 8, 14, 0.3, 19.5, 1.8),
+  // Kitchen
   solid('fridge', 8.5, 20.4, 0.3, 24, 3),
-  solid('counter', 4.5, 24.2, 0.3, 36, 2),
-  solid('wardrobe', 8.5, 39, 29, 43.7, 31.7),
-  solid('crate', 2, 13.5, 29, 17, 31.5),
-  solid('crate', 1.4, 11, 30, 13, 31.5),
+  solid('counter', 3.7, 24.2, 0.3, 33, 2.2),
+  block(2.8, 33.1, 0.4), block(1.9, 34.7, 0.4), block(1, 36.3, 0.4),
+  ...table(26, 5.5, 33, 9.5),
+  block(3.1, 33.1, 5.6), block(2.1, 33.1, 7.2), block(1.1, 33.1, 8.8),
+  cover('bench', 2.4, 38, 10, 41.5, 12.8),
+  // Hall
+  solid('clock', 8, 0.3, 16, 1.8, 18),
+  cover('bench', 2.2, 18, 14.4, 24, 16),
+  solid('plant', 3.5, 35, 18.2, 36.5, 19.7),
+  // Exit room
+  solid('crate', 1.9, 13.5, 29.5, 17, 31.6),
+  solid('crate', 1, 11.8, 30, 13.4, 31.6),
+  cover('bench', 2.4, 1, 20.8, 3.8, 23),
+  // Bedroom
+  cover('dresser', 4.5, 19, 20.6, 21.5, 23.8),
+  cover('bed', 3, 32, 24, 38, 31.5),
+  block(1.9, 30.3, 29.9), block(1, 28.7, 29.9),
+  solid('wardrobe', 8.5, 39.5, 29, 43.7, 31.7),
+  // Study
   solid('shelf', 8, 45, 0.3, 53, 1.8),
-  solid('tub', 3, 54, 27, 59.5, 31.5),
-  solid('plant', 3.5, 44.6, 29.5, 46.2, 31.2),
+  ...table(49, 6, 55, 10),
+  block(3.1, 47.4, 6), block(2.1, 47.4, 7.6), block(1.1, 47.4, 9.2),
+  cover('desk', 3.8, 56.5, 2, 59.5, 7),
+  // Bathroom
+  solid('tub', 2.4, 54, 27, 59.5, 31.5),
+  cover('bench', 2.2, 46, 22, 50, 25),
 ]
 
-const cover = (kind: CoverKind, h: number, ...p: [number, number, number, number]): Cover => ({ kind, h, ...r(...p) })
-const covers: Cover[] = [
-  cover('sofa', 3.4, 1, 1, 4, 9),
-  cover('bench', 2.4, 15, 9.5, 18.5, 12.5),
-  cover('bench', 2.4, 36.5, 10, 40, 13),
-  cover('bench', 2.2, 18, 14.5, 25, 16.2),
-  cover('dresser', 4.5, 19, 21, 21.5, 24),
-  cover('bed', 3.2, 32, 24, 38, 31.5),
-  cover('desk', 3.8, 55.5, 2, 59, 8),
-  cover('bench', 2.2, 46, 22, 50, 25),
-  cover('bench', 2.4, 1, 21, 3.5, 23.4),
+/** Mouse holes in the skirting boards. They are all connected inside the walls. */
+export interface Hole extends Vec { dx: number; dz: number; room: string; extra?: boolean }
+const holes: Hole[] = [
+  { x: 6.5, z: 13.7, dx: 0, dz: -1, room: 'living room' },
+  { x: 13, z: 14.3, dx: 0, dz: 1, room: 'hall, west' },
+  { x: 36, z: 13.7, dx: 0, dz: -1, room: 'kitchen' },
+  { x: 15, z: 20.3, dx: 0, dz: 1, room: 'exit room' },
+  { x: 25, z: 20.3, dx: 0, dz: 1, room: 'bedroom' },
+  { x: 38.5, z: 19.7, dx: 0, dz: -1, room: 'hall, east' },
+  { x: 58, z: 16.7, dx: 0, dz: -1, room: 'study', extra: true },
+  { x: 48, z: 17.3, dx: 0, dz: 1, room: 'bathroom', extra: true },
+]
+
+/** Things to break or spill. Loud ones wake the cat at once. The mess lands on the floor at mx, mz. */
+export type PrankKind = 'plates' | 'tea' | 'vase' | 'milk' | 'flour' | 'toys' | 'laundry' | 'books' | 'soap' | 'ink'
+export interface Prank extends Vec { y: number; mx: number; mz: number; kind: PrankKind; loud: boolean; does: string; chore: string; extra?: boolean }
+const pranks: Prank[] = [
+  { kind: 'plates', x: 27, z: 8.7, y: TABLE, mx: 27, mz: 10.6, loud: true, does: 'Smash the plates', chore: 'Sweep up the plates' },
+  { kind: 'plates', x: 30, z: 1.4, y: 3.7, mx: 30, mz: 3.4, loud: true, does: 'Smash the bowls', chore: 'Sweep up the bowls' },
+  { kind: 'tea', x: 31.6, z: 6.4, y: TABLE, mx: 31.5, mz: 4.4, loud: true, does: 'Spill the milk tea', chore: 'Mop up the milk tea' },
+  { kind: 'tea', x: 8.8, z: 4.4, y: TABLE, mx: 6.6, mz: 4.4, loud: true, does: 'Spill the milk tea', chore: 'Mop up the milk tea' },
+  { kind: 'vase', x: 25.4, z: 18.9, y: 0, mx: 25.4, mz: 18, loud: true, does: 'Knock over the vase', chore: 'Clean up the vase' },
+  { kind: 'milk', x: 42.6, z: 7.6, y: 0, mx: 41.6, mz: 7.6, loud: true, does: 'Tip over the milk', chore: 'Mop up the milk' },
+  { kind: 'flour', x: 21.4, z: 12.4, y: 0, mx: 22.8, mz: 11.8, loud: false, does: 'Rip the flour bag', chore: 'Sweep up the flour' },
+  { kind: 'toys', x: 24, z: 30.8, y: 0, mx: 24.4, mz: 29, loud: false, does: 'Dump the toy box', chore: 'Pick up the toys' },
+  { kind: 'laundry', x: 42.4, z: 22, y: 0, mx: 41, mz: 23, loud: false, does: 'Throw the laundry about', chore: 'Fold the laundry again' },
+  { kind: 'books', x: 57.6, z: 11, y: 0, mx: 56.8, mz: 12.6, loud: false, does: 'Topple the books', chore: 'Stack the books', extra: true },
+  { kind: 'ink', x: 53.6, z: 7, y: TABLE, mx: 52, mz: 4.4, loud: true, does: 'Spill the ink', chore: 'Scrub out the ink', extra: true },
+  { kind: 'soap', x: 52.6, z: 30.8, y: 0, mx: 51.6, mz: 29.4, loud: false, does: 'Squirt the shampoo', chore: 'Wipe up the shampoo', extra: true },
+]
+
+/** Jobs Mom left. The spot is where the kid stands to do them. */
+export interface Job extends Vec { label: string; extra?: boolean }
+const jobs: Job[] = [
+  { label: 'Wash the dishes', x: 27.5, z: 3.7 },
+  { label: 'Tidy the fridge', x: 22.5, z: 4.5 },
+  { label: 'Make the bed', x: 30.5, z: 26.5 },
+  { label: 'Clean your room', x: 24.5, z: 26.5 },
+  { label: 'Sweep the hall', x: 14.5, z: 17.5 },
+  { label: 'Dust the shelf', x: 16.5, z: 3.5 },
+  { label: 'Fluff the cushions', x: 5.5, z: 6.5 },
+  { label: 'Water the plant', x: 33.5, z: 17.5 },
+  { label: 'Hang up the coats', x: 10.5, z: 22.5 },
+  { label: 'Do your homework', x: 51.5, z: 11.5, extra: true },
+  { label: 'Scrub the tub', x: 52.5, z: 28.5, extra: true },
 ]
 
 export const HOUSE = {
@@ -107,31 +166,25 @@ export const HOUSE = {
   rooms,
   walls,
   doors,
-  tables,
-  solids,
-  covers,
+  boxes,
+  holes,
+  pranks,
+  jobs,
   sack: { x: 3.2, z: 29.6 } as Vec,
   window: { x: 0.4, z: 26.5 } as Vec,
   spawn: { x: 9, z: 26 } as Vec,
   cage: r(38.5, 0.8, 43, 4.8),
-  bedside: { x: 30.3, z: 27.5 } as Vec,
+  kid: { x: 26.5, z: 25 } as Vec,
+  basket: { x: 2.4, z: 11.9 } as Vec,
 }
 
 export interface Doors { open: boolean[]; extra: boolean }
 
-const all: Rect[] = [...walls, ...solids, HOUSE.cage]
-
 export const inRect = (p: Vec, q: Rect, pad = 0) => p.x > q.x0 - pad && p.x < q.x1 + pad && p.z > q.z0 - pad && p.z < q.z1 + pad
 export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z)
 export const nearest = (p: Vec, q: Rect): Vec => ({ x: Math.min(Math.max(p.x, q.x0), q.x1), z: Math.min(Math.max(p.z, q.z0), q.z1) })
-
-/** True when any part of the body is under low furniture. */
-export const underCover = (p: Vec) => covers.some((c) => {
-  const n = nearest(p, c)
-  return Math.hypot(p.x - n.x, p.z - n.z) < C.bodyRadius - 0.02
-})
-/** Hidden from the giant: the middle of the body is under low furniture. */
-export const hidden = (p: Vec) => covers.some((c) => inRect(p, c))
+const gap = (p: Vec, q: Rect) => dist(p, nearest(p, q))
+export const roomAt = (p: Vec) => rooms.find((q) => inRect(p, q))
 
 function pushOut(p: Vec, radius: number, q: Rect) {
   const n = nearest(p, q)
@@ -152,17 +205,52 @@ function pushOut(p: Vec, radius: number, q: Rect) {
   else p.z = q.z1 + radius
 }
 
-/** Moves a circle through the house and slides it along anything solid. */
-export function moveBody(from: Vec, dx: number, dz: number, crouching: boolean, doorState: Doors): Vec {
+// ---- Burglar bodies ----
+
+/** y is the height of the feet, vy the vertical speed. */
+export interface Body extends Vec { y: number; vy: number }
+
+/** The highest surface under these feet. */
+export function groundAt(p: Vec, feet: number): number {
+  let g = 0
+  for (const b of boxes) if (b.y1 > g && b.y1 <= feet + C.stepUp && inRect(p, b, 0.12)) g = b.y1
+  return g
+}
+
+/** Something hangs too low over this spot to stand up. */
+export const mustDuck = (p: Body) => boxes.some((b) => b.y0 > p.y + C.ducked - 0.01 && b.y0 < p.y + C.standing && gap(p, b) < C.bodyRadius - 0.02)
+/** Out of sight: the middle of the body is under low furniture. */
+export const hidden = (p: Body) => p.y < 0.4 && boxes.some((b) => b.y0 === UNDER && inRect(p, b))
+/** How far in under the furniture, for paws that reach under the edge. */
+export const depthUnder = (p: Vec) => Math.max(0, ...boxes.filter((b) => b.y0 === UNDER && inRect(p, b)).map((b) => Math.min(p.x - b.x0, b.x1 - p.x, p.z - b.z0, b.z1 - p.z)))
+
+/** Slides a burglar sideways through the house at their current height. */
+export function moveBody(from: Vec & { y?: number }, dx: number, dz: number, low: boolean, doorState: Doors): Vec {
   const p = { x: from.x + dx, z: from.z + dz }
-  const low = crouching || underCover(from)
+  const feet = from.y ?? 0
+  const head = feet + (low ? C.ducked : C.standing)
   for (let i = 0; i < 3; i++) {
-    for (const q of all) pushOut(p, C.bodyRadius, q)
+    for (const b of boxes) if (b.y1 > feet + C.stepUp && b.y0 < head) pushOut(p, C.bodyRadius, b)
+    pushOut(p, C.bodyRadius, HOUSE.cage)
     for (const d of doors) if (!doorState.open[d.id]) pushOut(p, C.bodyRadius, d)
-    if (!low) for (const c of covers) pushOut(p, C.bodyRadius, c)
+    for (const w of walls) pushOut(p, C.bodyRadius, w)
   }
   return p
 }
+
+/** Gravity and landing. Returns the new height and speed, and how fast the burglar hit the ground. */
+export function fall(p: Body, low: boolean, dt: number): { y: number; vy: number; hit: number } {
+  const ground = groundAt(p, p.y)
+  if (p.y <= ground + 0.001 && p.vy <= 0) return { y: ground, vy: 0, hit: 0 }
+  let y = p.y + p.vy * dt - 0.5 * C.gravity * dt * dt
+  let vy = p.vy - C.gravity * dt
+  const tall = low ? C.ducked : C.standing
+  for (const b of boxes) if (vy > 0 && b.y0 >= p.y + tall - 0.05 && y + tall > b.y0 && inRect(p, b, 0.1)) { y = Math.max(p.y, b.y0 - tall); vy = 0 }
+  if (vy <= 0 && y <= ground) return { y: ground, vy: 0, hit: -vy }
+  return { y, vy, hit: 0 }
+}
+
+// ---- Sight ----
 
 function crosses(a: Vec, b: Vec, q: Rect): boolean {
   let t0 = 0, t1 = 1
@@ -179,47 +267,68 @@ function crosses(a: Vec, b: Vec, q: Rect): boolean {
   return true
 }
 
-export function lineOfSight(a: Vec, b: Vec, doorState: Doors): boolean {
+/** Walls, closed doors and furniture taller than the eye block the view. */
+export function lineOfSight(a: Vec, b: Vec, doorState: Doors, eye = 5): boolean {
   for (const w of walls) if (crosses(a, b, w)) return false
-  for (const s of solids) if (s.kind !== 'leg' && crosses(a, b, s)) return false
   for (const d of doors) if (!doorState.open[d.id] && crosses(a, b, d)) return false
+  for (const s of boxes) if (s.y0 === 0 && s.y1 > eye && s.kind !== 'leg' && crosses(a, b, s)) return false
   return true
 }
 
 // ---- Path finding on a 1 m grid ----
 
-type Walker = 'giant' | 'burglar'
+export type Walker = 'kid' | 'cat' | 'burglar'
+const RADIUS: Record<Walker, number> = { kid: C.kid.radius, cat: C.cat.radius, burglar: C.bodyRadius + 0.05 }
+/** What stops each walker at floor level. The kid is too tall for the space under tables. */
+const blocksFor = (who: Walker) => boxes.filter((b) => who === 'kid' || b.y0 < (who === 'cat' ? 2 : C.standing))
 const grids = new Map<string, Uint8Array>()
 
 function grid(who: Walker, extra: boolean): Uint8Array {
   const key = who + extra
   const cached = grids.get(key)
   if (cached) return cached
-  const radius = who === 'giant' ? C.giantRadius : C.bodyRadius + 0.05
   const g = new Uint8Array(HOUSE.w * HOUSE.d)
-  const blocks = [...all, ...covers, ...doors.filter((d) => d.extra && !extra)]
+  const blocks: Rect[] = [...walls, HOUSE.cage, ...blocksFor(who), ...doors.filter((d) => d.extra && !extra)]
   for (let z = 0; z < HOUSE.d; z++) for (let x = 0; x < HOUSE.w; x++) {
     const p = { x: x + 0.5, z: z + 0.5 }
-    if (blocks.some((q) => dist(p, nearest(p, q)) < radius)) g[z * HOUSE.w + x] = 1
+    if (blocks.some((q) => gap(p, q) < RADIUS[who])) g[z * HOUSE.w + x] = 1
   }
   grids.set(key, g)
   return g
 }
 
+/** Moves the kid when a player steers him. He pushes doors open by walking into them. */
+export function moveKid(from: Vec, dx: number, dz: number, extra: boolean): Vec {
+  const p = { x: from.x + dx, z: from.z + dz }
+  const R = C.kid.radius - 0.05
+  for (let i = 0; i < 3; i++) {
+    for (const b of boxes) pushOut(p, R, b)
+    pushOut(p, R, HOUSE.cage)
+    for (const d of doors) if (d.extra && !extra) pushOut(p, R, d)
+    for (const w of walls) pushOut(p, R, w)
+  }
+  return p
+}
+
 const cellOf = (p: Vec) => Math.min(HOUSE.d - 1, Math.max(0, Math.floor(p.z))) * HOUSE.w + Math.min(HOUSE.w - 1, Math.max(0, Math.floor(p.x)))
 const centre = (c: number): Vec => ({ x: (c % HOUSE.w) + 0.5, z: Math.floor(c / HOUSE.w) + 0.5 })
 
+/** Nearest open cell, preferring one in the same room so nobody searches on the wrong side of a wall. */
 function freeCell(p: Vec, g: Uint8Array): number {
   const c = cellOf(p)
   if (!g[c]) return c
+  const room = roomAt(p)
   let best = -1, bestD = Infinity
   for (let i = 0; i < g.length; i++) {
     if (g[i]) continue
-    const d = dist(p, centre(i))
+    const m = centre(i)
+    const d = dist(p, m) + (room && !inRect(m, room) ? 6 : 0)
     if (d < bestD) { bestD = d; best = i }
   }
   return best
 }
+
+export const canStand = (p: Vec, who: Walker, extra: boolean) => inRect(p, r(0, 0, HOUSE.w, HOUSE.d)) && !grid(who, extra)[cellOf(p)]
 
 /** Way points from a to b, nearest reachable spot if b itself is blocked. Doors count as passable. */
 export function findPath(a: Vec, b: Vec, who: Walker, extra: boolean): Vec[] {
@@ -266,7 +375,7 @@ export function clearWalk(a: Vec, b: Vec, who: Walker, extra: boolean): boolean 
 
 /** A random open spot in a room, away from furniture. */
 export function randomSpot(q: Rect, rng: () => number, extra: boolean): Vec {
-  const g = grid('giant', extra)
+  const g = grid('kid', extra)
   for (let i = 0; i < 200; i++) {
     const p = { x: q.x0 + 1 + rng() * (q.x1 - q.x0 - 2), z: q.z0 + 1 + rng() * (q.z1 - q.z0 - 2) }
     if (!g[cellOf(p)]) return p

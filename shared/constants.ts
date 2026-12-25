@@ -6,12 +6,15 @@ export const C = {
   extraRoomsAt: 5,
 
   nights: 3,
-  nightLength: 360,
-  quotaPerPlayer: [100, 150, 200],
-  smallLootOfQuota: 1.25,
+  nightLength: 300, // until Mom is home
+  momWarning: 30,
+  quotaPerPlayer: [80, 130, 180],
+  smallLootOfQuota: 1.5,
   totalLootOfQuota: 2.5,
+  highLoot: 0.25, // share of small loot that lies on table tops
   smallValue: [20, 60],
   bigValue: [150, 300],
+  messBonus: 10, // for every escaped burglar, per mess Mom finds
 
   run: 4,
   walk: 2.2,
@@ -19,9 +22,15 @@ export const C = {
   carryBig: 1.8,
   runStick: 0.85,
   bodyRadius: 0.35,
+  standing: 1.2,
+  ducked: 0.65,
+  jump: 5.7,
+  gravity: 12,
+  stepUp: 0.3,
 
   pockets: 3,
   reach: 1.7,
+  reachUp: 1.3,
   carryBreak: 4,
   sackReach: 2.6,
   sackSight: 14,
@@ -32,33 +41,86 @@ export const C = {
   holdTake: 2,
   holdEscape: 2,
   holdFree: 5,
+  cageTime: 60, // then the lock gives way by itself
+  holdPrank: 1,
+  holdDisarm: 1.5,
+  holdLift: 1.5,
+  holeCooldown: 0.9,
 
+  // cat: how much the sound fills the cat's meter. kid: how far away the kid hears it.
   noise: {
-    run: 3,
-    door: 4,
-    dropSmall: 5,
-    dropBig: 25,
-    shove: 10,
-    free: 4,
-    rattle: 10,
-    voice: 6,
+    run: { cat: 3, kid: 5.5 }, // per second
+    door: { cat: 4, kid: 10 },
+    land: { cat: 4, kid: 8 },
+    dropSmall: { cat: 5, kid: 9 },
+    dropBig: { cat: 25, kid: 26 },
+    shove: { cat: 10, kid: 12 },
+    free: { cat: 4, kid: 9 }, // per second
+    rattle: { cat: 10, kid: 24 }, // per second
+    voice: { cat: 6, kid: 13 }, // per second at full volume
+    prank: { cat: 40, kid: 30 },
+    snap: { cat: 12, kid: 40 },
+    bell: { cat: 10, kid: 99 },
   },
   voiceFloor: 0.15,
   noiseFactorAt10: 0.4,
   quietBeforeDrain: 1,
   drain: 2,
   stirAt: 70,
-  meterAfterHunt: 30,
 
-  giantRadius: 0.9,
-  giantSpeed: 4.3,
-  giantGetUp: 2.5,
-  giantHunt: 45,
-  giantSight: 12,
-  giantFeel: 4,
-  giantGrab: 2,
-  giantSearch: 3,
-  giantPause: 2,
+  kid: {
+    radius: 0.9,
+    walk: 3,
+    run: 4.25,
+    wind: 5.5, // seconds of running before he is out of breath
+    rest: 5,
+    sight: 11,
+    workSight: 6,
+    crouchSight: 0.6,
+    eyes: [0.75, 0.9, 1], // how sharp his eyes are, per night
+    feel: 3,
+    reach: 2.3,
+    reachHigh: 3.4,
+    grab: 0.35,
+    search: 3,
+    pause: 6, // proudly admiring a catch
+    chores: [5, 6, 7],
+    extraChores: 2,
+    work: 9,
+    mess: 12,
+    poke: 1.5,
+  },
+
+  trap: {
+    every: [24, 19, 15], // seconds between the computer kid's traps, per night
+    playerEvery: 11,
+    atStart: [3, 5, 7],
+    most: [7, 10, 13],
+    snapReach: 0.55,
+    snapHold: 4,
+    honeyReach: 1.35,
+    honeySlow: 0.35,
+    boxReach: 0.85,
+    boxHold: 12,
+    bellReach: 0.8,
+    clear: 0.25, // jump higher than this and floor traps miss you
+    grace: 2,
+  },
+
+  cat: {
+    radius: 0.7,
+    speed: 4.6,
+    stroll: 2.6,
+    getUp: 1.2,
+    hunt: 45,
+    sight: 14,
+    smell: 7, // after a mess it knows where the culprit is for this long
+    lose: 5,
+    bite: 1.15,
+    jump: 2.6, // table tops are safe from the cat
+    eatenFor: 120,
+    chew: 2.5,
+  },
 
   voiceRange: 10,
   rejoinWindow: 60,

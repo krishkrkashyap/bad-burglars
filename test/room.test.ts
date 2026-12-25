@@ -167,8 +167,8 @@ describe('input checks', () => {
     expect(cleanName(5)).toBe('')
   })
   it('refuses numbers out of range', () => {
-    const ok = { seq: 1, mx: 0, mz: 0, yaw: 0, crouch: false, use: false, pocket: -1 }
+    const ok = { seq: 1, mx: 0, mz: 0, yaw: 0, crouch: false, jump: false, use: false, pocket: -1 }
     expect(readInput(ok)).toEqual(ok)
-    for (const bad of [{ mx: 2 }, { mz: NaN }, { yaw: Infinity }, { pocket: 3 }, { pocket: 0.5 }, { seq: '1' }]) expect(readInput({ ...ok, ...bad })).toBe(null)
+    for (const bad of [{ mx: 2 }, { mz: NaN }, { yaw: Infinity }, { pocket: 4 }, { pocket: 0.5 }, { seq: '1' }]) expect(readInput({ ...ok, ...bad })).toBe(null)
   })
 })

@@ -1,7 +1,7 @@
 import { Room, ServerError, type Client } from 'colyseus'
 import { randomInt } from 'node:crypto'
 import { C } from '../shared/constants.ts'
-import { active, addPlayer, createGame, dropPlayer, lootInView, removePlayer, returnPlayer, startMatch, startNight, step, toLobby, viewFor, type Input, type RoomInfo } from '../shared/sim.ts'
+import { TRAPS, active, addPlayer, createGame, dropPlayer, houseInfo, lootInView, removePlayer, returnPlayer, startMatch, startNight, step, toLobby, viewFor, type Input, type RoomInfo } from '../shared/sim.ts'
 import { voiceReady, voiceTicket } from './voice.ts'
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -22,8 +22,8 @@ const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Num
 
 export function readInput(m: any): Input | null {
   if (!m || typeof m !== 'object') return null
-  if (!num(m.seq, 0, 2 ** 40) || !num(m.mx, -1, 1) || !num(m.mz, -1, 1) || !num(m.yaw, -1e4, 1e4) || !num(m.pocket, -1, C.pockets - 1) || !Number.isInteger(m.pocket)) return null
-  return { seq: m.seq, mx: m.mx, mz: m.mz, yaw: m.yaw, crouch: m.crouch === true, use: m.use === true, pocket: m.pocket }
+  if (!num(m.seq, 0, 2 ** 40) || !num(m.mx, -1, 1) || !num(m.mz, -1, 1) || !num(m.yaw, -1e4, 1e4) || !num(m.pocket, -1, TRAPS.length - 1) || !Number.isInteger(m.pocket)) return null
+  return { seq: m.seq, mx: m.mx, mz: m.mz, yaw: m.yaw, crouch: m.crouch === true, jump: m.jump === true, use: m.use === true, pocket: m.pocket }
 }
 
 interface Seat { key: string; id: string; client: Client | null; queue: Input[]; bad: number; timer: { clear(): void } | null }
@@ -41,6 +41,7 @@ export class HeistRoom extends Room {
   nextId = 1
   sentRoom = -1
   sentLoot = -1
+  sentHouse = -1
   empty: { clear(): void } | null = null
 
   onCreate() {
@@ -65,6 +66,11 @@ export class HeistRoom extends Room {
       if (g.phase === 'lobby' && active(g).filter((p) => p.connected).length >= MIN_PLAYERS) startMatch(g)
       else if (g.phase === 'reveal') this.tooFew() ? toLobby(g) : startNight(g)
       else if (g.phase === 'end') toLobby(g)
+    })
+    this.onMessage('mode', (client, mode) => {
+      if (!this.isHost(client) || this.game.phase !== 'lobby' || (mode !== 'computer' && mode !== 'turns')) return
+      this.game.mode = mode
+      this.game.roomVersion++
     })
     this.onMessage('quit', (client) => {
       const seat = this.seatOf(client)
@@ -120,6 +126,7 @@ export class HeistRoom extends Room {
     this.pickHost()
     this.game.roomVersion++
     this.game.lootVersion++
+    this.game.houseVersion++
   }
 
   onLeave(client: Client) {
@@ -185,7 +192,7 @@ export class HeistRoom extends Room {
       if (!p) continue
       if (s.queue.length > 4) {
         const [a, b] = s.queue.splice(0, 2)
-        p.input = { ...b, mx: (a.mx + b.mx) / 2, mz: (a.mz + b.mz) / 2, use: a.use || b.use, pocket: a.pocket >= 0 ? a.pocket : b.pocket }
+        p.input = { ...b, mx: (a.mx + b.mx) / 2, mz: (a.mz + b.mz) / 2, use: a.use || b.use, jump: a.jump || b.jump, pocket: a.pocket >= 0 ? a.pocket : b.pocket }
       } else p.input = s.queue.shift() ?? null
     }
     if (g.phase === 'reveal' && g.revealT <= C.tick && this.tooFew()) toLobby(g)
@@ -193,6 +200,8 @@ export class HeistRoom extends Room {
 
     const roomChanged = g.roomVersion !== this.sentRoom
     const loot = g.lootVersion !== this.sentLoot ? lootInView(g) : null
+    const house = g.houseVersion !== this.sentHouse ? houseInfo(g) : null
+    this.sentHouse = g.houseVersion
     this.sentRoom = g.roomVersion
     this.sentLoot = g.lootVersion
     for (const s of this.seats) {
@@ -200,6 +209,7 @@ export class HeistRoom extends Room {
       if (!s.client || !p) continue
       if (roomChanged) s.client.send('room', this.info(s.id))
       if (loot) s.client.send('loot', loot)
+      if (house) s.client.send('house', house)
       s.client.send('s', viewFor(g, p))
     }
     g.fx = []
@@ -208,7 +218,7 @@ export class HeistRoom extends Room {
   private info(you: string): RoomInfo {
     const g = this.game
     return {
-      code: this.roomId, you, host: this.hostId, phase: g.phase, night: g.night, quota: g.quota, extra: g.doors.extra, minPlayers: MIN_PLAYERS, voice: voiceReady,
+      code: this.roomId, you, host: this.hostId, phase: g.phase, mode: g.mode, night: g.night, quota: g.quota, extra: g.doors.extra, minPlayers: MIN_PLAYERS, voice: voiceReady,
       players: active(g).map(({ id, name, color, money, connected, status }) => ({ id, name, color, money, connected, status })),
       reveal: g.reveal,
     }
