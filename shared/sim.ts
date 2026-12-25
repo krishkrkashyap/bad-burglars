@@ -1035,7 +1035,7 @@ export function step(g: Game, dt: number) {
 
 // ---- What each player is allowed to know ----
 
-export interface SnapPlayer extends Vec { id: string; y: number; yaw: number; crouch: boolean; moving: number; status: Status; talk: number; stuck: TrapKind | null }
+export interface SnapPlayer extends Vec { id: string; y: number; yaw: number; crouch: boolean; moving: number; status: Status; talk: number; stuck: TrapKind | null; hole: boolean }
 export interface Snap {
   t: number
   ack: number
@@ -1085,8 +1085,8 @@ export function viewFor(g: Game, p: Player): Snap {
     meter: Math.round(g.meter),
     kid: { x: round(k.x), z: round(k.z), yaw: round(k.yaw), act: k.act, chase: k.chase, job: j?.label ?? '', work: j ? round(j.done / j.need) : 0, left: jobsLeft(g) },
     cat: { x: round(c.x), z: round(c.z), yaw: round(c.yaw), st: c.st, prey: c.prey },
-    // Burglars in a mouse hole are left out, and the kid is not told about them either.
-    players: active(g).filter((q) => q === p || q.hole === null || !isKid).map((q) => ({ id: q.id, x: round(q.x), z: round(q.z), y: round(q.y), yaw: round(q.yaw), crouch: q.crouch, moving: q.moving, status: q.hole !== null && q !== p ? 'spectator' : q.status, talk: round(q.voice), stuck: trapOf(q) })),
+    // The kid is not told about burglars in mouse holes.
+    players: active(g).filter((q) => q === p || q.hole === null || !isKid).map((q) => ({ id: q.id, x: round(q.x), z: round(q.z), y: round(q.y), yaw: round(q.yaw), crouch: q.crouch, moving: q.moving, status: q.status, talk: round(q.voice), stuck: trapOf(q), hole: q.hole !== null })),
     me: {
       x: isKid ? k.x : p.x, z: isKid ? k.z : p.z, y: p.y, vy: p.vy, crouch: p.crouch, status: p.status, held: p.held, sack: p.lastSack, target: p.target,
       pockets: p.pockets.map((id) => (id === null ? null : { kind: g.loot[id].kind, value: g.loot[id].value })),

@@ -7,7 +7,9 @@ export class Sound {
   private out!: GainNode
   private hiss!: AudioBuffer
   private ear = { x: 0, z: 0, yaw: 0 }
-  private nextSnore = 0
+  private nextPurr = 0
+  private nextHum = 0
+  private note = 0
   private nextBeat = 0
 
   /** Must be called from a tap: browsers keep audio locked until then. */
@@ -95,8 +97,28 @@ export class Sound {
       case 'escape': if ((n = near(30))) { this.tone(n, 'sine', 420, 1500, 0.35, 0.35) } break
       case 'spotted': if ((n = this.place(null, 0))) { this.tone(n, 'sawtooth', 220, 440, 0.18, 0.35); this.tone(n, 'sawtooth', 311, 622, 0.5, 0.3, 0.16) } break
       case 'caught': if ((n = this.place(null, 0))) { this.tone(n, 'sine', 500, 70, 0.7, 0.7); this.noise(n, 'lowpass', 900, 60, 0.4, 0.9, 0.1) } break
-      case 'wake': if ((n = this.place(null, 0))) { this.tone(n, 'sawtooth', 58, 120, 1.6, 0.8); this.tone(n, 'sawtooth', 87, 178, 1.6, 0.5); this.noise(n, 'lowpass', 200, 900, 1.6, 0.8, 0, 2, 0.5) } break
-      case 'sleep': if ((n = this.place(null, 0))) this.tone(n, 'sine', 330, 160, 1.1, 0.25) ; break
+      case 'wake': if ((n = near(60))) { this.meow(n, 0.9, 1.35); this.noise(n, 'highpass', 3000, 5000, 0.5, 0.35, 0.6) } break
+      case 'meow': if ((n = near(40))) this.meow(n, 0.5, 1) ; break
+      case 'eaten': if ((n = this.place(null, 0))) { for (let i = 0; i < 4; i++) this.noise(n, 'bandpass', 700, 250, 0.12, 0.9, i * 0.17, 2); this.tone(n, 'sine', 160, 70, 0.35, 0.8, 0.75) } break
+      case 'back': if ((n = near(40))) { this.noise(n, 'bandpass', 300, 900, 0.35, 0.9, 0, 2, 0.2); this.tone(n, 'sine', 300, 700, 0.2, 0.5, 0.35) } break
+      case 'sleep': if ((n = near(30))) this.meow(n, 0.7, 0.7) ; break
+      case 'smash': if ((n = near(60))) { this.noise(n, 'highpass', 4500, 1800, 0.55, 1.1); [2100, 2700, 3300, 1700].forEach((f, i) => this.tone(n!, 'triangle', f, f * 0.8, 0.3, 0.22, i * 0.05)) } break
+      case 'spill': if ((n = near(50))) { this.noise(n, 'bandpass', 900, 350, 0.7, 0.9, 0, 1.5, 0.05); this.tone(n, 'sine', 500, 180, 0.3, 0.3); this.tone(n, 'triangle', 1900, 1500, 0.15, 0.25, 0.1) } break
+      case 'tumble': if ((n = near(50))) for (let i = 0; i < 5; i++) this.tone(n, 'sine', 260 - i * 20, 90, 0.14, 0.6, i * 0.09) ; break
+      case 'snap': if ((n = near(50))) { this.noise(n, 'highpass', 2500, 900, 0.09, 1.4); this.tone(n, 'square', 900, 160, 0.13, 0.6) } break
+      case 'box': if ((n = near(50))) { this.tone(n, 'sine', 170, 55, 0.3, 1.1); this.noise(n, 'lowpass', 900, 150, 0.2, 0.9) } break
+      case 'bell': if ((n = near(80))) for (let i = 0; i < 5; i++) this.tone(n, 'sine', 2350, 2300, 0.4, 0.4, i * 0.11) ; break
+      case 'settrap': if ((n = near(18))) { this.tone(n, 'square', 320, 420, 0.07, 0.15); this.tone(n, 'square', 420, 300, 0.07, 0.15, 0.12) } break
+      case 'nope': if ((n = this.place(null, 0))) this.tone(n, 'square', 180, 120, 0.16, 0.16) ; break
+      case 'disarm': if ((n = near(12))) { this.tone(n, 'triangle', 500, 900, 0.09, 0.3); this.tone(n, 'triangle', 900, 1300, 0.09, 0.3, 0.09) } break
+      case 'jump': if ((n = near(10))) this.tone(n, 'sine', 260, 560, 0.16, 0.25) ; break
+      case 'land': if ((n = near(12))) this.tone(n, 'sine', 170, 70, 0.11, 0.4) ; break
+      case 'hole': if ((n = near(9))) this.noise(n, 'bandpass', 500, 1500, 0.25, 0.35, 0, 2) ; break
+      case 'poke': case 'poked': if ((n = near(22))) for (let i = 0; i < 3; i++) this.tone(n, 'square', 140, 90, 0.07, 0.3, i * 0.12) ; break
+      case 'puff': if ((n = near(24))) for (let i = 0; i < 3; i++) this.noise(n, 'bandpass', 1100, 500, 0.3, 0.5, i * 0.55, 1.5, 0.12) ; break
+      case 'jobdone': if ((n = near(30))) [523, 659, 784].forEach((f, i) => this.tone(n!, 'triangle', f, f, 0.14, 0.3, i * 0.09)) ; break
+      case 'alldone': if ((n = this.place(null, 0))) [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(n!, 'square', f, f, 0.15, 0.14, i * 0.1)) ; break
+      case 'mom': if ((n = this.place(null, 0))) { this.tone(n, 'square', 415, 412, 0.35, 0.22); this.tone(n, 'square', 523, 520, 0.35, 0.2); this.tone(n, 'square', 415, 412, 0.5, 0.22, 0.5); this.tone(n, 'square', 523, 520, 0.5, 0.2, 0.5) } break
       case 'step': if ((n = near(34))) { this.tone(n, 'sine', 85, 32, 0.3, 1.6); this.noise(n, 'lowpass', 260, 50, 0.2, 0.9) } break
       case 'win': if ((n = this.place(null, 0))) [392, 523, 659, 784, 1046].forEach((f, i) => this.tone(n!, 'triangle', f, f, 0.32, 0.35, i * 0.11)) ; break
       case 'lose': if ((n = this.place(null, 0))) [392, 370, 349, 262].forEach((f, i) => this.tone(n!, 'sawtooth', f, f * 0.97, 0.4, 0.2, i * 0.26)) ; break
@@ -105,22 +127,29 @@ export class Sound {
     }
   }
 
-  /** The giant's own state in sound: snoring, or tense silence with a heartbeat. */
-  ambience(at: Pos, state: string, meter: number) {
+  private meow(to: AudioNode, len: number, pitch: number) {
+    this.tone(to, 'sawtooth', 420 * pitch, 760 * pitch, len * 0.45, 0.3)
+    this.tone(to, 'sawtooth', 760 * pitch, 330 * pitch, len * 0.6, 0.3, len * 0.4)
+  }
+
+  /** What tells you where they are without looking: the kid hums at work, the cat purrs asleep. */
+  ambience(kid: Pos & { act: string }, cat: Pos & { st: string }, danger: boolean) {
     if (!this.ctx || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime
-    if (state === 'asleep' && meter < 70 && t > this.nextSnore) {
-      this.nextSnore = t + 3.6
-      const n = this.place(at, 60)
-      if (n) {
-        this.noise(n, 'bandpass', 130, 260, 1.25, 2.6, 0, 5, 0.7)
-        this.tone(n, 'sawtooth', 52, 74, 1.15, 0.4)
-        this.noise(n, 'bandpass', 900, 380, 1.3, 0.4, 1.7, 2, 0.4)
-      }
+    if ((kid.act === 'working' || kid.act === 'walking') && t > this.nextHum) {
+      const tune = [392, 440, 494, 392, 0, 392, 440, 494, 392, 0, 494, 523, 587, 0, 494, 523, 587, 0]
+      const f = tune[this.note++ % tune.length]
+      this.nextHum = t + 0.34
+      const n = f && this.place(kid, 26)
+      if (n) { this.tone(n, 'triangle', f, f * 0.99, 0.28, 0.3); this.tone(n, 'sine', f / 2, f / 2, 0.28, 0.25) }
     }
-    const tense = state !== 'asleep' || meter >= 70
-    if (tense && t > this.nextBeat) {
-      this.nextBeat = t + (state === 'awake' ? 0.55 : 0.9)
+    if (cat.st === 'asleep' && t > this.nextPurr) {
+      this.nextPurr = t + 1.5
+      const n = this.place(cat, 15)
+      if (n) for (let i = 0; i < 9; i++) this.noise(n, 'lowpass', 160, 120, 0.09, 0.9, i * 0.075)
+    }
+    if (danger && t > this.nextBeat) {
+      this.nextBeat = t + 0.5
       const n = this.place(null, 0)
       if (n) { this.tone(n, 'sine', 62, 40, 0.14, 0.7); this.tone(n, 'sine', 58, 38, 0.14, 0.5, 0.17) }
     }

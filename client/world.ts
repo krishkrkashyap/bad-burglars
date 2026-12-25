@@ -1,12 +1,11 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { HOUSE, type Rect } from '../shared/house.ts'
+import { HOUSE, UNDER, type Rect } from '../shared/house.ts'
 
 // The house, built from the shared floor plan and merged into a few meshes.
 
 const WALL_H = 10
 const DOOR_H = 7.8
-const UNDER = 1.05 // clearance under low furniture
 
 /** Collects coloured shapes and merges them into one flat-shaded mesh. Paint gets each triangle's middle x and z and top y, so rings stay even. */
 export class Shapes {
@@ -68,11 +67,11 @@ function floors(s: Shapes) {
     s.box(x0, 0, z0, x1, 0.04, z1, a)
     s.box(x0 + 0.5, 0, z0 + 0.5, x1 - 0.5, 0.06, z1 - 0.5, b)
   }
-  rug(5, 3.6, 14.5, 11.5, '#d9573f', '#f0b45c')
-  rug(20.5, 25, 31, 31, '#e8dcc0', '#7f6cc4')
+  rug(5, 2.6, 15.2, 10.2, '#d9573f', '#f0b45c')
+  rug(22, 24.4, 31, 29.4, '#e8dcc0', '#7f6cc4')
   rug(3, 16.6, 17, 18.8, '#7a2f3f', '#a8434f')
   rug(26, 16.6, 41, 18.8, '#7a2f3f', '#a8434f')
-  rug(46.5, 4.8, 56.5, 12.4, '#2f5d50', '#3f7d68')
+  rug(46.5, 4.6, 56, 12.4, '#2f5d50', '#3f7d68')
 }
 
 function walls(s: Shapes) {
@@ -124,93 +123,114 @@ function walls(s: Shapes) {
 
 function furniture(s: Shapes) {
   const wood = '#8a5334', darkWood = '#5f3823'
-  for (const t of HOUSE.tables) {
-    s.box(t.x0 - 1, 5, t.z0 - 1, t.x1 + 1, 5.5, t.z1 + 1, wood)
-    s.box(t.x0 - 0.5, 4.4, t.z0 - 0.5, t.x1 + 0.5, 5, t.z1 + 0.5, darkWood)
-  }
-  for (const q of HOUSE.solids) {
-    const w = q.x1 - q.x0, d = q.z1 - q.z0, cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2
+  const toy = ['#e8503f', '#3f8fe0', '#f2b632', '#46b368']
+  const feet = (q: Rect) => { for (const x of [q.x0 + 0.3, q.x1 - 0.3]) for (const z of [q.z0 + 0.3, q.z1 - 0.3]) s.cyl(x, z, 0.16, 0.22, 0, UNDER, darkWood, 6) }
+  let blocks = 0
+  for (const q of HOUSE.boxes) {
+    const w = q.x1 - q.x0, d = q.z1 - q.z0, cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2, h = q.y1
+    if (q.y0 === UNDER) feet(q)
     switch (q.kind) {
-      case 'leg':
-        s.cyl(cx, cz, 0.3, 0.42, 0.5, q.h, darkWood).cyl(cx, cz, 0.45, 0.4, 0, 0.5, '#3f2417')
+      case 'table':
+        s.on(q, q.y0, h - 0.12, darkWood, 0.15).on(q, h - 0.12, h, wood)
+        s.box(q.x0 + 0.9, h, q.z0 + 0.7, q.x1 - 0.9, h + 0.02, q.z1 - 0.7, '#cdb98a')
         break
+      case 'leg':
+        s.cyl(cx, cz, 0.24, 0.3, 0.4, h, darkWood).cyl(cx, cz, 0.34, 0.3, 0, 0.4, '#3f2417')
+        break
+      case 'block': {
+        // Stacked alphabet blocks, one colour per layer.
+        const n = Math.max(1, Math.round(h / 1.05))
+        for (let i = 0; i < n; i++) {
+          const y0 = (i / n) * h, y1 = ((i + 1) / n) * h, c = toy[blocks++ % 4], e = i % 2 ? 0.05 : 0
+          s.box(q.x0 + e, y0, q.z0 + e, q.x1 - e, y1, q.z1 - e, c)
+          s.box(q.x0 + 0.2, y0 + 0.17, q.z0 + e - 0.02, q.x1 - 0.2, y1 - 0.17, q.z1 - e + 0.02, '#fff3d1').box(q.x0 + e - 0.02, y0 + 0.17, q.z0 + 0.2, q.x1 - e + 0.02, y1 - 0.17, q.z1 - 0.2, '#fff3d1')
+          s.box(cx - 0.3, y0 + 0.28, q.z0 + e - 0.04, cx + 0.3, y1 - 0.28, q.z1 - e + 0.04, c).box(q.x0 + e - 0.04, y0 + 0.28, cz - 0.3, q.x1 - e + 0.04, y1 - 0.28, cz + 0.3, c)
+        }
+        break
+      }
       case 'wardrobe':
-        s.on(q, 0, q.h, '#7b4a63').box(q.x0 - 0.1, q.h, q.z0 - 0.15, q.x1, q.h + 0.4, q.z1, '#5e364a')
-        for (const [a, b] of [[0.04, 0.48], [0.52, 0.96]]) s.box(q.x0 + a * w, 0.6, q.z0 - 0.08, q.x0 + b * w, q.h - 0.4, q.z0, '#94597a')
+        s.on(q, 0, h, '#7b4a63').box(q.x0 - 0.1, h, q.z0 - 0.15, q.x1, h + 0.4, q.z1, '#5e364a')
+        for (const [m, n] of [[0.04, 0.48], [0.52, 0.96]]) s.box(q.x0 + m * w, 0.6, q.z0 - 0.08, q.x0 + n * w, h - 0.4, q.z0, '#94597a')
         s.ball(cx - 0.3, 3.6, q.z0 - 0.2, 0.17, '#ffcf5c').ball(cx + 0.3, 3.6, q.z0 - 0.2, 0.17, '#ffcf5c')
         break
       case 'fridge':
-        s.on(q, 0.2, q.h, '#dfe9ea').box(q.x0 + 0.1, 0.4, q.z1, q.x1 - 0.1, 5, q.z1 + 0.12, '#f4fbfa').box(q.x0 + 0.1, 5.2, q.z1, q.x1 - 0.1, q.h - 0.2, q.z1 + 0.12, '#f4fbfa')
+        s.on(q, 0.2, h, '#dfe9ea').box(q.x0 + 0.1, 0.4, q.z1, q.x1 - 0.1, 5, q.z1 + 0.12, '#f4fbfa').box(q.x0 + 0.1, 5.2, q.z1, q.x1 - 0.1, h - 0.2, q.z1 + 0.12, '#f4fbfa')
         s.box(q.x1 - 0.6, 2.8, q.z1 + 0.12, q.x1 - 0.4, 4.6, q.z1 + 0.35, '#8b9aa3').box(q.x0 + 0.8, 3.4, q.z1 + 0.1, q.x0 + 1.5, 4.2, q.z1 + 0.16, '#f0433a')
         break
       case 'counter': {
-        s.on(q, 0.4, q.h - 0.3, '#4f7f8f').box(q.x0, 0, q.z0, q.x1, 0.4, q.z1 - 0.3, '#2b2a45').box(q.x0 - 0.1, q.h - 0.3, q.z0, q.x1 + 0.1, q.h, q.z1 + 0.2, '#efe3c8')
+        s.on(q, 0.4, h - 0.3, '#4f7f8f').box(q.x0, 0, q.z0, q.x1, 0.4, q.z1 - 0.3, '#2b2a45').box(q.x0, h - 0.3, q.z0, q.x1, h, q.z1 + 0.1, '#efe3c8')
         const n = Math.round(w / 2.4)
         for (let i = 0; i < n; i++) {
           const x = q.x0 + ((i + 0.5) / n) * w
-          s.box(x - 1, 0.7, q.z1, x + 1, q.h - 0.6, q.z1 + 0.08, '#6299a9').ball(x + 0.7, 2.6, q.z1 + 0.16, 0.12, '#ffcf5c')
+          s.box(x - 1, 0.7, q.z1, x + 1, h - 0.6, q.z1 + 0.08, '#6299a9').ball(x + 0.7, 2.2, q.z1 + 0.16, 0.12, '#ffcf5c')
         }
-        s.cyl(q.x0 + 2, cz, 0.6, 0.75, q.h, q.h + 1, '#c0392b').cyl(q.x0 + 5, cz, 0.45, 0.5, q.h, q.h + 1.3, '#e8dcc0').cyl(q.x1 - 1.8, cz, 0.7, 0.7, q.h, q.h + 0.7, '#8b9aa3')
+        s.cyl(q.x0 + 1.4, 0.9, 0.5, 0.62, h, h + 0.9, '#c0392b')
         break
       }
       case 'shelf': {
-        s.on(q, 0, q.h, '#4d2f20').box(q.x0 + 0.15, 0.3, q.z1 - 0.05, q.x1 - 0.15, q.h - 0.2, q.z1 + 0.01, '#33201a')
+        s.on(q, 0, h, '#4d2f20').box(q.x0 + 0.15, 0.3, q.z1 - 0.05, q.x1 - 0.15, h - 0.2, q.z1 + 0.01, '#33201a')
         const books = ['#d9573f', '#f0b45c', '#3f7d68', '#5c6fb0', '#efe3c8', '#7b4a63']
         let k = 0
-        for (let y = 0.4; y < q.h - 1.5; y += 1.9) {
+        for (let y = 0.4; y < h - 1.5; y += 1.9) {
           s.box(q.x0, y - 0.15, q.z0, q.x1, y, q.z1 + 0.12, wood)
           for (let x = q.x0 + 0.3; x < q.x1 - 0.5; x += 0.42) { k++; if (k % 7) s.box(x, y, q.z1 - 0.1, x + 0.36, y + 1 + ((k * 37) % 5) * 0.1, q.z1 + 0.08, books[(k * 5) % 6]) }
         }
         break
       }
       case 'clock':
-        s.on(q, 0, 0.8, darkWood).on(q, 0.8, q.h - 1.8, wood, 0.2).on(q, q.h - 1.8, q.h, darkWood)
-        s.add(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14).rotateZ(Math.PI / 2).translate(q.x1 + 0.03, q.h - 0.95, cz), '#fff3d1')
-        s.box(q.x1 + 0.08, q.h - 0.98, cz - 0.03, q.x1 + 0.12, q.h - 0.5, cz + 0.03, '#14122e').box(q.x1 + 0.08, q.h - 0.98, cz, q.x1 + 0.12, q.h - 0.92, cz + 0.36, '#14122e')
+        s.on(q, 0, 0.8, darkWood).on(q, 0.8, h - 1.8, wood, 0.2).on(q, h - 1.8, h, darkWood)
+        s.add(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 14).rotateZ(Math.PI / 2).translate(q.x1 + 0.03, h - 0.95, cz), '#fff3d1')
+        s.box(q.x1 + 0.08, h - 0.98, cz - 0.03, q.x1 + 0.12, h - 0.5, cz + 0.03, '#14122e').box(q.x1 + 0.08, h - 0.98, cz, q.x1 + 0.12, h - 0.92, cz + 0.36, '#14122e')
         break
       case 'plant':
         s.cyl(cx, cz, Math.min(w, d) * 0.34, Math.min(w, d) * 0.5, 0, 1.3, '#c96f4a')
-        for (let i = 0; i < 7; i++) {
-          const a = i * 0.9
-          s.add(new THREE.ConeGeometry(0.28, q.h - 1, 4).translate(0, (q.h - 1) / 2, 0).rotateX(0.32).rotateY(a).translate(cx, 1.2, cz), i % 2 ? '#3f9a62' : '#2f7d50')
-        }
+        for (let i = 0; i < 7; i++) s.add(new THREE.ConeGeometry(0.28, h - 1, 4).translate(0, (h - 1) / 2, 0).rotateX(0.32).rotateY(i * 0.9).translate(cx, 1.2, cz), i % 2 ? '#3f9a62' : '#2f7d50')
         break
       case 'crate':
-        s.on(q, 0, q.h, '#b98a54')
-        s.box(q.x0 - 0.05, q.h * 0.42, q.z0 - 0.05, q.x1 + 0.05, q.h * 0.58, q.z1 + 0.05, '#d8c08a')
+        s.on(q, 0, h, '#b98a54').box(q.x0 - 0.03, h * 0.42, q.z0 - 0.03, q.x1 + 0.03, h * 0.58, q.z1 + 0.03, '#d8c08a')
         break
       case 'tub':
-        s.on(q, 0.3, q.h, '#f4fbfa').on(q, q.h - 0.02, q.h + 0.02, '#7fc4d8', 0.5)
+        s.on(q, 0.2, h, '#f4fbfa').on(q, h - 0.02, h + 0.02, '#7fc4d8', 0.5)
         break
-    }
-  }
-  const feet = (q: Rect, c: string) => { for (const x of [q.x0 + 0.3, q.x1 - 0.3]) for (const z of [q.z0 + 0.3, q.z1 - 0.3]) s.cyl(x, z, 0.16, 0.22, 0, UNDER, c, 6) }
-  for (const q of HOUSE.covers) {
-    const w = q.x1 - q.x0
-    feet(q, darkWood)
-    switch (q.kind) {
       case 'sofa':
-        s.on(q, UNDER, 2.4, '#b8443f').box(q.x0, 2.4, q.z0, q.x0 + 0.9, 4.8, q.z1, '#a33a37')
-        for (const z of [q.z0, q.z1 - 0.8]) s.box(q.x0, 2.4, z, q.x1, 3.4, z + 0.8, '#a33a37')
-        for (let i = 0; i < 2; i++) s.box(q.x0 + 1, 2.4, q.z0 + 1 + i * 3.05, q.x1 + 0.1, 3, q.z0 + 3.95 + i * 3.05, '#cf5650')
+        s.on(q, UNDER, 2.2, '#b8443f').box(q.x0, 2.2, q.z0, q.x0 + 0.9, 4.4, q.z1, '#a33a37')
+        for (const z of [q.z0, q.z1 - 0.8]) s.box(q.x0, 2.2, z, q.x1, h, z + 0.8, '#a33a37')
+        for (let i = 0; i < 2; i++) s.box(q.x0 + 1, 2.2, q.z0 + 0.9 + i * 2.65, q.x1 + 0.05, h, q.z0 + 3.45 + i * 2.65, '#cf5650')
         break
       case 'bed':
-        s.on(q, UNDER, 1.9, wood).on(q, 1.9, 2.9, '#efe3c8', 0.15).box(q.x0, UNDER, q.z1 - 0.3, q.x1, 6.2, q.z1 + 0.2, darkWood)
-        s.box(q.x0 + 0.9, 2.9, q.z1 - 2.1, q.x1 - 0.9, 3.5, q.z1 - 0.4, '#ffffff')
+        s.on(q, UNDER, 1.9, wood).on(q, 1.9, h, '#efe3c8', 0.12).box(q.x0, UNDER, q.z1 - 0.3, q.x1, 5.6, q.z1 + 0.2, darkWood)
+        s.box(q.x0 + 0.05, 2.2, q.z0 - 0.05, q.x1 - 0.05, h + 0.03, q.z1 - 2.6, '#4f7fd0')
+        for (let i = 0; i < 4; i++) s.add(new THREE.OctahedronGeometry(0.36).scale(1, 0.12, 1).translate(q.x0 + 1.2 + i * 1.2, h + 0.05, q.z0 + 1.2 + (i % 2) * 1.6), '#ffcf5c')
+        s.box(q.x0 + 1.2, h, q.z1 - 2.1, q.x1 - 1.2, h + 0.35, q.z1 - 0.5, '#ffffff')
         break
       case 'bench':
-        s.on(q, UNDER, 1.5, wood).on(q, 1.5, q.h, '#e0a13f', 0.08)
+        s.on(q, UNDER, 1.5, wood).on(q, 1.5, h, '#e0a13f', 0.04)
         break
       case 'dresser':
       case 'desk':
-        s.on(q, UNDER, q.h, wood).box(q.x0 - 0.12, q.h, q.z0 - 0.12, q.x1 + 0.12, q.h + 0.25, q.z1 + 0.12, darkWood)
-        for (let y = UNDER + 0.25; y < q.h - 0.8; y += 1.1) {
+        s.on(q, UNDER, h - 0.2, wood).on(q, h - 0.2, h, darkWood, -0.06)
+        for (let y = UNDER + 0.2; y < h - 1; y += 1.1) {
           const front = q.kind === 'dresser' ? q.x1 : q.x0
-          s.box(front - 0.08, y, q.z0 + 0.25, front + 0.08, y + 0.9, q.z1 - 0.25, '#a56a45').ball(front, y + 0.45, (q.z0 + q.z1) / 2, 0.14, '#ffcf5c')
+          s.box(front - 0.08, y, q.z0 + 0.25, front + 0.08, y + 0.9, q.z1 - 0.25, '#a56a45').ball(front, y + 0.45, cz, 0.14, '#ffcf5c')
         }
-        if (w > 3) s.cyl(q.x1 - 1, q.z0 + 1, 0.5, 0.5, q.h + 0.25, q.h + 0.4, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.08, 0.08, q.h + 0.4, q.h + 1.6, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.8, 0.4, q.h + 1.5, q.h + 2.3, '#ffcf5c')
+        if (q.kind === 'desk') s.cyl(q.x1 - 1, q.z0 + 1, 0.5, 0.5, h, h + 0.15, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.08, 0.08, h + 0.15, h + 1.4, '#3f7d68').cyl(q.x1 - 1, q.z0 + 1, 0.8, 0.4, h + 1.3, h + 2.1, '#ffcf5c')
         break
     }
+  }
+}
+
+/** Mouse holes: a dark arch with a tiny frame and doormat. */
+function mouseHoles(s: Shapes) {
+  for (const h of HOUSE.holes) {
+    const put = (geo: THREE.BufferGeometry, color: string) => s.add(geo.rotateY(Math.atan2(h.dx, h.dz)).translate(h.x, 0, h.z), color)
+    const arch = (r: number, y: number, depth: number) => {
+      const shape = new THREE.Shape()
+      shape.moveTo(-r, 0); shape.lineTo(-r, y); shape.absarc(0, y, r, Math.PI, 0, true); shape.lineTo(r, 0)
+      return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 8 })
+    }
+    put(arch(0.78, 0.72, 0.1).translate(0, 0, -0.12), '#d8a35a')
+    put(arch(0.6, 0.72, 0.1).translate(0, 0, -0.08), '#0d0b1c')
+    put(new THREE.BoxGeometry(1.3, 0.05, 0.7).translate(0, 0.05, 0.45), '#a8434f')
   }
 }
 
@@ -226,6 +246,12 @@ function exitAndCage(s: Shapes) {
   s.box(40.2, 1.2, cage.z1 + 0.05, 40.9, 1.9, cage.z1 + 0.25, '#ffcf5c')
 }
 
+/** The cat's bed. */
+function basket(s: Shapes) {
+  const { x, z } = HOUSE.basket
+  s.add(new THREE.TorusGeometry(1.35, 0.3, 6, 16).rotateX(Math.PI / 2).translate(x, 0.32, z), '#b98a54').cyl(x, z, 1.3, 1.3, 0.05, 0.22, '#d9573f', 16)
+}
+
 export interface World { group: THREE.Group; doors: (open: boolean[], dt: number) => void; sack: THREE.Object3D }
 
 export function buildWorld(): World {
@@ -235,7 +261,9 @@ export function buildWorld(): World {
   floors(s)
   walls(s)
   furniture(s)
+  mouseHoles(s)
   exitAndCage(s)
+  basket(s)
   group.add(s.mesh(solid))
 
   // Things that glow: night sky in the exit window, and moonlight lying on the floors.
@@ -294,7 +322,7 @@ export function buildWorld(): World {
 export function buildLights(scene: THREE.Scene) {
   scene.background = new THREE.Color('#0d0f2b')
   scene.fog = new THREE.Fog('#11143a', 14, 52)
-  scene.add(new THREE.HemisphereLight('#a9b8ff', '#4a3550', 1.5))
+  scene.add(new THREE.HemisphereLight('#c9ccff', '#6a4a50', 1.9))
   const moon = new THREE.DirectionalLight('#bcd0ff', 1.3)
   moon.position.set(-20, 30, 12)
   scene.add(moon)
@@ -303,6 +331,7 @@ export function buildLights(scene: THREE.Scene) {
     l.position.set(x, y, z)
     scene.add(l)
   }
-  warm(30, 7, 7, 60, 22)
-  warm(9.5, 7, 7, 45, 20)
+  warm(30, 8, 8, 75, 24)
+  warm(10.5, 8, 9, 60, 22)
+  warm(27, 8, 25, 50, 20)
 }

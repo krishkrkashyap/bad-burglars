@@ -384,7 +384,7 @@ describe('mouse holes', () => {
     place(a, { x: 13, z: 15.4 }, HOUSE.holes[1])
     tap(g, 'p0')
     expect(a.hole).toBe(1)
-    expect(viewFor(g, g.players[1]).players.find((p) => p.id === 'p0')!.status).toBe('spectator')
+    expect(viewFor(g, g.players[1]).players.find((p) => p.id === 'p0')!.hole).toBe(true)
     tick(g, { p0: { mx: 1 } }, 1)
     expect(a.x).toBe(13)
     tick(g, { p0: { jump: true } })

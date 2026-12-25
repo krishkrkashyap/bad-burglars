@@ -144,13 +144,13 @@ export class Voice {
   mix(snap: Snap, info: RoomInfo, ear: { x: number; z: number; yaw: number }) {
     if (!this.speakers.size) return
     const t = this.sound.ctx!.currentTime
-    const out = snap.me.status === 'escaped' || snap.me.status === 'spectator'
+    const out = snap.me.status === 'escaped' || snap.me.status === 'spectator' || snap.me.status === 'eaten'
     for (const [id, s] of this.speakers) {
       const p = snap.players.find((q) => q.id === id)
       let vol = 0, pan = 0
       if (info.phase !== 'night') vol = 1
       else if (p) {
-        const theyAreOut = p.status === 'escaped' || p.status === 'spectator'
+        const theyAreOut = p.status === 'escaped' || p.status === 'spectator' || p.status === 'eaten'
         if (theyAreOut) vol = out ? 1 : 0
         else {
           const dx = p.x - ear.x, dz = p.z - ear.z, d = Math.hypot(dx, dz)

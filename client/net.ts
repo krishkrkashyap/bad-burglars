@@ -1,6 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk'
 import { C } from '../shared/constants.ts'
-import type { Fx, Input, RoomInfo, SeenLoot, Snap } from '../shared/sim.ts'
+import type { Fx, HouseInfo, Input, RoomInfo, SeenLoot, Snap } from '../shared/sim.ts'
 
 const endpoint = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin
 
@@ -27,6 +27,7 @@ export class Net {
   room: Room | null = null
   info: RoomInfo | null = null
   loot: SeenLoot[] = []
+  house: HouseInfo = { chores: [], traps: [], pranked: [] }
   snaps: TimedSnap[] = []
   fx: Fx[] = []
   offset = 0
@@ -95,6 +96,7 @@ export class Net {
     const mine = (fn: (m: any) => void) => (m: any) => { if (this.room === room) fn(m) }
     room.onMessage('room', mine((m: RoomInfo) => { this.info = m; this.onInfo(m) }))
     room.onMessage('loot', mine((m: SeenLoot[]) => { this.loot = m }))
+    room.onMessage('house', mine((m: HouseInfo) => { this.house = m }))
     room.onMessage('voice', mine((m) => this.onVoice(m)))
     room.onMessage('s', mine((s: Snap) => {
       const now = performance.now()
