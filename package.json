@@ -1,8 +1,27 @@
 {
   "name": "bad-burglars",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "First-person multiplayer party game for 2-10 friends in the browser. Rob a giant kid's house before his mom gets home, then rob your friends.",
   "private": true,
   "type": "module",
+  "keywords": [
+    "game",
+    "multiplayer",
+    "party-game",
+    "browser-game",
+    "threejs",
+    "colyseus",
+    "webrtc",
+    "typescript"
+  ],
+  "homepage": "https://github.com/krishkrkashyap/bad-burglars",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/krishkrkashyap/bad-burglars.git"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "start": "vite build && tsx --env-file-if-exists=.env server/index.ts",
     "server": "tsx watch --env-file-if-exists=.env server/index.ts",
