@@ -149,9 +149,9 @@ function furniture(s: Shapes) {
         break
       }
       case 'wardrobe':
-        s.on(q, 0, h, '#7b4a63').box(q.x0 - 0.1, h, q.z0 - 0.15, q.x1, h + 0.4, q.z1, '#5e364a')
-        for (const [m, n] of [[0.04, 0.48], [0.52, 0.96]]) s.box(q.x0 + m * w, 0.6, q.z0 - 0.08, q.x0 + n * w, h - 0.4, q.z0, '#94597a')
-        s.ball(cx - 0.3, 3.6, q.z0 - 0.2, 0.17, '#ffcf5c').ball(cx + 0.3, 3.6, q.z0 - 0.2, 0.17, '#ffcf5c')
+        s.on(q, 0, h, '#7b4a63').box(q.x0 - 0.15, h, q.z0 - 0.1, q.x1, h + 0.4, q.z1, '#5e364a')
+        for (const [m, n] of [[0.04, 0.48], [0.52, 0.96]]) s.box(q.x0 - 0.08, 0.6, q.z0 + m * d, q.x0, h - 0.4, q.z0 + n * d, '#94597a')
+        s.ball(q.x0 - 0.2, 3.6, cz - 0.3, 0.17, '#ffcf5c').ball(q.x0 - 0.2, 3.6, cz + 0.3, 0.17, '#ffcf5c')
         break
       case 'fridge':
         s.on(q, 0.2, h, '#dfe9ea').box(q.x0 + 0.1, 0.4, q.z1, q.x1 - 0.1, 5, q.z1 + 0.12, '#f4fbfa').box(q.x0 + 0.1, 5.2, q.z1, q.x1 - 0.1, h - 0.2, q.z1 + 0.12, '#f4fbfa')
@@ -195,7 +195,7 @@ function furniture(s: Shapes) {
       case 'sofa':
         s.on(q, UNDER, 2.2, '#b8443f').box(q.x0, 2.2, q.z0, q.x0 + 0.9, 4.4, q.z1, '#a33a37')
         for (const z of [q.z0, q.z1 - 0.8]) s.box(q.x0, 2.2, z, q.x1, h, z + 0.8, '#a33a37')
-        for (let i = 0; i < 2; i++) s.box(q.x0 + 1, 2.2, q.z0 + 0.9 + i * 2.65, q.x1 + 0.05, h, q.z0 + 3.45 + i * 2.65, '#cf5650')
+        for (let i = 0; i < 2; i++) s.box(q.x0 + 1, 2.2, q.z0 + 0.9 + i * ((d - 1.7) / 2), q.x1 + 0.05, h, q.z0 + 0.85 + (i + 1) * ((d - 1.7) / 2), '#cf5650')
         break
       case 'bed':
         s.on(q, UNDER, 1.9, wood).on(q, 1.9, h, '#efe3c8', 0.12).box(q.x0, UNDER, q.z1 - 0.3, q.x1, 5.6, q.z1 + 0.2, darkWood)

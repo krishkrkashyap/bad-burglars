@@ -5,9 +5,11 @@ export const C = {
   maxPlayers: 10,
   extraRoomsAt: 5,
 
-  nights: 3,
+  nights: 3, // against the computer. In turns everyone is the kid once, or twice with 2 players
   nightLength: 300, // until Mom is home
+  shortNight: 210, // with many turns to play
   momWarning: 30,
+  windowOpens: 60, // seconds before Mom, or as soon as the quota is in the sack
   quotaPerPlayer: [80, 130, 180],
   smallLootOfQuota: 1.5,
   totalLootOfQuota: 2.5,
@@ -79,11 +81,14 @@ export const C = {
     crouchSight: 0.6,
     eyes: [0.75, 0.9, 1], // how sharp his eyes are, per night
     feel: 3,
-    reach: 2.3,
-    reachHigh: 3.4,
+    reach: 2.6,
+    reachHigh: 5, // up on furniture
+    reachUnder: 4.3, // under a table
+    bored: 12, // ignores someone he could not get, unless they come close
     grab: 0.35,
     search: 3,
     pause: 6, // proudly admiring a catch
+    pausePerExtra: 0.8, // longer for every burglar beyond four
     chores: [5, 6, 7],
     extraChores: 2,
     work: 9,
@@ -116,8 +121,9 @@ export const C = {
     sight: 14,
     smell: 7, // after a mess it knows where the culprit is for this long
     lose: 5,
-    bite: 1.15,
-    jump: 2.6, // table tops are safe from the cat
+    bite: 1.5,
+    jump: 2, // anything higher is safe from the cat
+    pounce: 1.6, // extra reach onto low things
     eatenFor: 120,
     chew: 2.5,
   },

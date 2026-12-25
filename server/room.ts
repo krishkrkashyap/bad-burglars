@@ -218,7 +218,7 @@ export class HeistRoom extends Room {
   private info(you: string): RoomInfo {
     const g = this.game
     return {
-      code: this.roomId, you, host: this.hostId, phase: g.phase, mode: g.mode, night: g.night, quota: g.quota, extra: g.doors.extra, minPlayers: MIN_PLAYERS, voice: voiceReady,
+      code: this.roomId, you, host: this.hostId, phase: g.phase, mode: g.mode, night: g.night, nights: g.nights, quota: g.quota, extra: g.doors.extra, minPlayers: MIN_PLAYERS, voice: voiceReady,
       players: active(g).map(({ id, name, color, money, connected, status }) => ({ id, name, color, money, connected, status })),
       reveal: g.reveal,
     }

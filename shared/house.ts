@@ -80,8 +80,8 @@ const boxes: Box[] = [
   // Living room
   ...table(8, 3.5, 13, 7.5),
   block(1.1, 8, 7.6), block(2.1, 9.6, 7.6), block(3.1, 11.2, 7.6),
-  cover('sofa', 3, 1, 2, 4, 9),
-  cover('bench', 2.4, 15.5, 10.5, 18.5, 12.8),
+  cover('sofa', 3, 0.2, 0.2, 3.7, 8),
+  cover('bench', 2.4, 16.4, 10.6, 19.8, 13.8),
   solid('shelf', 8, 14, 0.3, 19.5, 1.8),
   // Kitchen
   solid('fridge', 8.5, 20.4, 0.3, 24, 3),
@@ -89,28 +89,28 @@ const boxes: Box[] = [
   block(2.8, 33.1, 0.4), block(1.9, 34.7, 0.4), block(1, 36.3, 0.4),
   ...table(26, 5.5, 33, 9.5),
   block(3.1, 33.1, 5.6), block(2.1, 33.1, 7.2), block(1.1, 33.1, 8.8),
-  cover('bench', 2.4, 38, 10, 41.5, 12.8),
+  cover('bench', 2.4, 38, 10.6, 41.5, 13.8),
   // Hall
-  solid('clock', 8, 0.3, 16, 1.8, 18),
+  solid('clock', 8, 0.2, 14.2, 1.7, 16.2),
   cover('bench', 2.2, 18, 14.4, 24, 16),
   solid('plant', 3.5, 35, 18.2, 36.5, 19.7),
   // Exit room
-  solid('crate', 1.9, 13.5, 29.5, 17, 31.6),
-  solid('crate', 1, 11.8, 30, 13.4, 31.6),
-  cover('bench', 2.4, 1, 20.8, 3.8, 23),
+  solid('crate', 1.9, 13.5, 29.5, 17.8, 31.8),
+  solid('crate', 1, 11.8, 30, 13.4, 31.8),
+  cover('bench', 2.4, 0.2, 20.2, 3.8, 23),
   // Bedroom
-  cover('dresser', 4.5, 19, 20.6, 21.5, 23.8),
+  cover('dresser', 4.5, 18.2, 20.2, 21, 23.6),
   cover('bed', 3, 32, 24, 38, 31.5),
   block(1.9, 30.3, 29.9), block(1, 28.7, 29.9),
-  solid('wardrobe', 8.5, 39.5, 29, 43.7, 31.7),
+  solid('wardrobe', 8.5, 41.4, 27.5, 43.8, 31.8),
   // Study
   solid('shelf', 8, 45, 0.3, 53, 1.8),
   ...table(49, 6, 55, 10),
   block(3.1, 47.4, 6), block(2.1, 47.4, 7.6), block(1.1, 47.4, 9.2),
-  cover('desk', 3.8, 56.5, 2, 59.5, 7),
+  cover('desk', 3.8, 56.5, 0.2, 59.8, 6),
   // Bathroom
-  solid('tub', 2.4, 54, 27, 59.5, 31.5),
-  cover('bench', 2.2, 46, 22, 50, 25),
+  solid('tub', 2.4, 55.6, 27.6, 59.8, 31.8),
+  cover('bench', 2.2, 44.2, 22, 48.5, 25),
 ]
 
 /** Mouse holes in the skirting boards. They are all connected inside the walls. */
@@ -157,7 +157,7 @@ const jobs: Job[] = [
   { label: 'Water the plant', x: 33.5, z: 17.5 },
   { label: 'Hang up the coats', x: 10.5, z: 22.5 },
   { label: 'Do your homework', x: 51.5, z: 11.5, extra: true },
-  { label: 'Scrub the tub', x: 52.5, z: 28.5, extra: true },
+  { label: 'Scrub the tub', x: 54.5, z: 28.5, extra: true },
 ]
 
 export const HOUSE = {
@@ -173,7 +173,7 @@ export const HOUSE = {
   sack: { x: 3.2, z: 29.6 } as Vec,
   window: { x: 0.4, z: 26.5 } as Vec,
   spawn: { x: 9, z: 26 } as Vec,
-  cage: r(38.5, 0.8, 43, 4.8),
+  cage: r(37.8, 0.2, 43.8, 4.8),
   kid: { x: 26.5, z: 25 } as Vec,
   basket: { x: 2.4, z: 11.9 } as Vec,
 }
@@ -221,6 +221,10 @@ export function groundAt(p: Vec, feet: number): number {
 export const mustDuck = (p: Body) => boxes.some((b) => b.y0 > p.y + C.ducked - 0.01 && b.y0 < p.y + C.standing && gap(p, b) < C.bodyRadius - 0.02)
 /** Out of sight: the middle of the body is under low furniture. */
 export const hidden = (p: Body) => p.y < 0.4 && boxes.some((b) => b.y0 === UNDER && inRect(p, b))
+/** Standing under a table top. */
+export const underTable = (p: Body) => boxes.some((b) => b.kind === 'table' && p.y < b.y0 && inRect(p, b))
+/** Nothing solid stands on this spot of the floor. */
+export const clearFloor = (p: Vec) => !inRect(p, HOUSE.cage) && !boxes.some((b) => b.y0 === 0 && inRect(p, b))
 /** How far in under the furniture, for paws that reach under the edge. */
 export const depthUnder = (p: Vec) => Math.max(0, ...boxes.filter((b) => b.y0 === UNDER && inRect(p, b)).map((b) => Math.min(p.x - b.x0, b.x1 - p.x, p.z - b.z0, b.z1 - p.z)))
 

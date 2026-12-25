@@ -1,5 +1,5 @@
 import { C } from './constants.ts'
-import { HOUSE, canStand, clearWalk, depthUnder, dist, fall, findPath, groundAt, hidden, lineOfSight, moveBody, moveKid, mustDuck, nearest, randomSpot, roomAt, type Body, type Doors, type Vec, type Walker } from './house.ts'
+import { HOUSE, canStand, clearFloor, clearWalk, depthUnder, dist, fall, findPath, groundAt, hidden, lineOfSight, moveBody, moveKid, mustDuck, nearest, randomSpot, roomAt, underTable, type Body, type Doors, type Vec, type Walker } from './house.ts'
 
 // The rules. No networking, no rendering, no clock: state in, state out.
 
@@ -11,7 +11,7 @@ export type TrapKind = 'snap' | 'honey' | 'box' | 'bell'
 export type CatState = 'asleep' | 'waking' | 'hunting' | 'eating' | 'returning'
 /** What the kid is up to, for the screen and the animation. */
 export type KidAct = 'walking' | 'working' | 'looking' | 'chasing' | 'resting' | 'free'
-export type Action = 'stash' | 'escape' | 'free' | 'grab' | 'take' | 'open' | 'close' | 'shove' | 'drop' | 'rattle' | 'prank' | 'enter' | 'exit' | 'disarm' | 'lift' | 'catch' | 'job' | 'poke'
+export type Action = 'stash' | 'escape' | 'free' | 'grab' | 'take' | 'open' | 'close' | 'shove' | 'drop' | 'rattle' | 'prank' | 'enter' | 'exit' | 'disarm' | 'lift' | 'catch' | 'job' | 'poke' | 'locked'
 
 export interface Input { seq: number; mx: number; mz: number; yaw: number; crouch: boolean; jump: boolean; use: boolean; pocket: number }
 export interface Loot extends Vec { id: number; kind: LootKind; big: boolean; value: number; y: number; at: 'floor' | 'held' | 'pocket' | 'sack'; by: string[] }
@@ -70,6 +70,8 @@ export interface Kid extends Mover {
   trapT: number
   hurry: boolean
   grabT: number
+  bored: string | null
+  boredT: number
 }
 export interface Cat extends Mover { st: CatState; t: number; prey: string | null; smell: number; lost: number; goal: Vec | null }
 
@@ -80,6 +82,7 @@ export interface Game {
   phase: Phase
   mode: Mode
   night: number
+  nights: number
   time: number
   quota: number
   crew: number
@@ -106,13 +109,13 @@ export interface Game {
   clock: number
 }
 
-const newKid = (): Kid => ({ ...HOUSE.kid, yaw: 0, path: [], repath: 0, player: null, mode: 'jobs', act: 'walking', goal: null, chase: null, search: 0, pause: 3, ran: 0, tired: false, job: null, trapT: 12, hurry: false, grabT: 0 })
+const newKid = (): Kid => ({ ...HOUSE.kid, yaw: 0, path: [], repath: 0, player: null, mode: 'jobs', act: 'walking', goal: null, chase: null, search: 0, pause: 3, ran: 0, tired: false, job: null, trapT: 12, hurry: false, grabT: 0, bored: null, boredT: 0 })
 const newCat = (): Cat => ({ ...HOUSE.basket, yaw: 0, path: [], repath: 0, st: 'asleep', t: 0, prey: null, smell: 0, lost: 0, goal: null })
 const newDoors = (extra: boolean): Doors => ({ open: HOUSE.doors.map((d) => !!d.startOpen), extra })
 
 export function createGame(rng: () => number = Math.random): Game {
   return {
-    phase: 'lobby', mode: 'computer', night: 0, time: 0, quota: 0, crew: 0, noiseMul: 1, meter: 0, quiet: 0,
+    phase: 'lobby', mode: 'computer', night: 0, nights: C.nights, time: 0, quota: 0, crew: 0, noiseMul: 1, meter: 0, quiet: 0,
     players: [], loot: [], sack: [], doors: newDoors(false), kid: newKid(), cat: newCat(), chores: [], traps: [], nextTrap: 1, pranked: HOUSE.pranks.map(() => false),
     fx: [], reveal: null, revealT: 0, lootVersion: 0, roomVersion: 0, houseVersion: 0, rng, clock: 0,
   }
@@ -122,7 +125,8 @@ export const active = (g: Game) => g.players.filter((p) => !p.gone)
 const free = (g: Game) => g.players.filter((p) => p.status === 'free' && !p.gone)
 const find = (g: Game, id: string | null) => g.players.find((p) => p.id === id)
 const lootById = (g: Game, id: number | null) => (id === null ? undefined : g.loot[id])
-const byNight = <T,>(g: Game, list: T[]): T => list[Math.min(list.length, Math.max(1, g.night)) - 1]
+/** Three levels of difficulty, spread over however many nights there are. */
+const byNight = <T,>(g: Game, list: T[]): T => list[Math.min(list.length, Math.max(1, Math.ceil((g.night * list.length) / g.nights))) - 1]
 export const sackValue = (g: Game) => g.sack.reduce((n, id) => n + g.loot[id].value, 0)
 export const jobsLeft = (g: Game) => g.chores.filter((c) => c.done < c.need).length
 const emit = (g: Game, k: string, at: Vec, id?: string) => g.fx.push({ k, x: at.x, z: at.z, id })
@@ -163,6 +167,7 @@ export function dropPlayer(g: Game, id: string) {
 export function removePlayer(g: Game, id: string) {
   const p = find(g, id)
   if (!p) return
+  if (p.stuckBy !== null) letGo(g, p)
   if (p.status === 'free') dropEverything(g, p)
   Object.assign(p, { gone: true, connected: false, input: null, hole: null })
   if (p.status !== 'escaped') p.status = 'spectator'
@@ -190,6 +195,8 @@ export function startMatch(g: Game) {
   g.players = active(g)
   for (const p of g.players) p.money = p.kidTurns = 0
   g.night = 0
+  const n = g.players.length
+  g.nights = g.mode === 'turns' ? (n === 2 ? 4 : n) : C.nights
   startNight(g)
 }
 
@@ -206,7 +213,7 @@ export function startNight(g: Game) {
   g.night++
   g.phase = 'night'
   g.reveal = null
-  g.time = C.nightLength
+  g.time = g.nights > 5 ? C.shortNight : C.nightLength
   // Someone who left last night must not be paid again, or keep loot numbers that now mean other items.
   for (const p of g.players) if (p.gone) Object.assign(p, fresh(), { status: 'spectator' })
   const here = active(g)
@@ -292,14 +299,14 @@ function endNight(g: Game) {
   const jobsDone = g.chores.filter((c) => c.done >= c.need).length
   const caught = g.players.filter((p) => p.status === 'caged' || p.status === 'eaten' || p.status === 'free').length
   // With players taking turns every night is played. Against the computer a missed quota ends it.
-  const last = g.night >= C.nights || (!success && g.mode === 'computer')
+  const last = g.night >= g.nights || (!success && g.mode === 'computer')
   // The final standings also list players who missed the night but still have money.
   const rows = g.players.filter((p) => p.status !== 'spectator' || (last && p.money > 0)).map((p): RevealRow => {
     const status = p.status === 'escaped' || p.status === 'kid' ? p.status : p.status === 'spectator' ? 'away' : 'caged'
     const pockets = p.pockets.filter((id) => id !== null).map((id) => ({ kind: g.loot[id].kind, value: g.loot[id].value }))
     let earned = success && status === 'escaped' ? share + bonus + pockets.reduce((n, l) => n + l.value, 0) : 0
     // Mom's allowance: for work done, burglars caught, and a robbery that failed.
-    if (status === 'kid') earned = Math.round((byNight(g, C.quotaPerPlayer) * (0.5 * (g.chores.length ? jobsDone / g.chores.length : 1) + 0.35 * Math.min(3, caught) + (success ? 0 : 0.8))) / 5) * 5
+    if (status === 'kid') earned = Math.round((byNight(g, C.quotaPerPlayer) * (0.5 * (g.chores.length ? jobsDone / g.chores.length : 1) + 0.2 * Math.min(3, caught) + (success ? 0 : 0.5))) / 5) * 5
     p.money += earned
     return { id: p.id, name: p.name, color: p.color, status, pockets, earned, money: p.money }
   })
@@ -335,7 +342,9 @@ const kidIsComputer = (g: Game) => !find(g, g.kid.player)?.connected
 function layDown(g: Game, l: Loot, at: Vec & { y: number }, spread = 0) {
   const a = g.rng() * Math.PI * 2
   const p = moveBody(at, Math.cos(a) * spread, Math.sin(a) * spread, true, g.doors)
-  Object.assign(l, { x: p.x, z: p.z, y: groundAt(p, at.y), at: 'floor', by: [] })
+  // Never through a wall, where nobody could pick it up.
+  const to = lineOfSight(at, p, g.doors) ? p : at
+  Object.assign(l, { x: to.x, z: to.z, y: groundAt(to, at.y), at: 'floor', by: [] })
   g.lootVersion++
 }
 
@@ -438,7 +447,7 @@ function stepTraps(g: Game, p: Player) {
       p.stuckBy = t.id
       p.stuck = t.kind === 'snap' ? C.trap.snapHold : C.trap.boxHold
       if (t.kind === 'box') { p.x = t.x; p.z = t.z }
-      p.moving = 0
+      p.moving = p.kx = p.kz = 0
       p.holdT = 0
       releaseHeld(g, p, false)
       noise(g, 'snap', t)
@@ -501,7 +510,8 @@ export function targetFor(g: Game, p: Player): Target | null {
   if (held?.big) return c.best ?? { act: 'drop', id: held.id, label: held.by.length < 2 ? 'Let go (need a friend)' : 'Drop', hold: 0 }
 
   if (onFloor) {
-    c.consider(HOUSE.window, 2.2, { act: 'escape', id: 0, label: 'Escape', hold: C.holdEscape })
+    const open = g.time <= C.windowOpens || sackValue(g) >= g.quota
+    c.consider(HOUSE.window, 2.2, open ? { act: 'escape', id: 0, label: 'Escape', hold: C.holdEscape } : { act: 'locked', id: 0, label: 'Fill the sack first', hold: 0 })
     if (g.players.some((q) => q.status === 'caged' && !q.gone)) c.consider(nearest(p, HOUSE.cage), 1.8, { act: 'free', id: 0, label: 'Free friend', hold: C.holdFree }, -1, true)
     for (const d of HOUSE.doors) {
       if (d.extra && !g.doors.extra) continue
@@ -656,8 +666,8 @@ export function makeMess(g: Game, p: Player, i: number) {
   g.houseVersion++
   emit(g, k.kind === 'plates' || k.kind === 'vase' ? 'smash' : k.kind === 'tea' || k.kind === 'milk' || k.kind === 'ink' || k.kind === 'soap' ? 'spill' : 'tumble', p, p.id)
   noise(g, 'prank', p)
-  if (k.loud && (g.cat.st === 'asleep' || g.cat.st === 'waking')) wakeCat(g, p.id)
-  else if (k.loud && g.cat.st === 'hunting') { g.cat.prey = p.id; g.cat.smell = C.cat.smell }
+  if (k.loud && g.cat.st !== 'hunting' && g.cat.st !== 'eating') wakeCat(g, p.id)
+  else if (k.loud) { g.cat.prey = p.id; g.cat.smell = C.cat.smell }
 }
 
 // ---- Burglars ----
@@ -704,7 +714,7 @@ function stepPlayer(g: Game, p: Player, dt: number) {
     }
   }
   if (p.status === 'caged' && g.phase === 'night' && g.clock - p.cagedAt > C.cageTime) freeFromCage(g, p)
-  if (p.status === 'free' && (p.kx || p.kz)) {
+  if (p.status === 'free' && p.stuckBy === null && (p.kx || p.kz)) {
     Object.assign(p, moveBody(p, p.kx * dt, p.kz * dt, p.crouch, g.doors))
     p.kx *= 0.7
     p.kz *= 0.7
@@ -790,8 +800,9 @@ function stepCarried(g: Game) {
     if (!l.big) { l.x = a.x; l.z = a.z; l.y = a.y; continue }
     if (!b) continue
     if (dist(a, b) > C.carryBreak) { releaseHeld(g, a); continue }
-    l.x = (a.x + b.x) / 2
-    l.z = (a.z + b.z) / 2
+    const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }
+    // Carried around a corner it stays at its last open spot, so it never ends up inside something.
+    if (clearFloor(mid) && lineOfSight(a, mid, g.doors) && lineOfSight(b, mid, g.doors)) Object.assign(l, mid)
   }
 }
 
@@ -839,14 +850,16 @@ function goTo(g: Game, m: Mover, to: Vec, who: Walker, speed: number, dt: number
 
 /** In the open, not in a hole and not under furniture. */
 const inTheOpen = (p: Player) => p.status === 'free' && !p.gone && p.hole === null && !(hidden(p) && p.crouch)
+export const kidReach = (p: Body) => (p.y > 0.9 ? C.kid.reachHigh : underTable(p) ? C.kid.reachUnder : C.kid.reach)
 function canCatch(g: Game, p: Player): boolean {
-  return inTheOpen(p) && dist(g.kid, p) < (p.y > 1.5 ? C.kid.reachHigh : C.kid.reach)
+  return inTheOpen(p) && dist(g.kid, p) < kidReach(p)
 }
 
 function kidSees(g: Game, p: Player): boolean {
   if (!inTheOpen(p)) return false
   const k = g.kid
   const d = dist(k, p)
+  if (k.bored === p.id && k.boredT > g.clock && d > C.kid.feel) return false
   let range = k.act === 'working' ? C.kid.workSight : C.kid.sight
   if (k.mode === 'chase') range = C.kid.sight + 2
   if (p.crouch) range *= C.kid.crouchSight
@@ -898,7 +911,7 @@ function stepKidComputer(g: Game, dt: number) {
     k.grabT = canCatch(g, seen) ? k.grabT + dt : 0
     if (k.grabT >= C.kid.grab) { k.grabT = 0; return capture(g, seen) }
     if (k.ran > C.kid.wind) {
-      Object.assign(k, { ran: 0, pause: C.kid.rest, mode: 'jobs', chase: null, goal: null })
+      Object.assign(k, { ran: 0, pause: C.kid.rest, mode: 'jobs', chase: null, goal: null, bored: seen.id, boredT: g.clock + C.kid.rest + C.kid.bored })
       emit(g, 'puff', k)
       return
     }
@@ -941,7 +954,7 @@ export function capture(g: Game, p: Player) {
   emit(g, 'caught', p, p.id)
   const i = g.players.indexOf(p)
   Object.assign(p, { status: 'caged', cagedAt: g.clock, crouch: false, kx: 0, kz: 0, holdT: 0, y: 0, vy: 0, x: HOUSE.cage.x0 + 0.9 + (i % 4) * 0.9, z: HOUSE.cage.z0 + 1 + (Math.floor(i / 4) % 3) * 0.9 })
-  Object.assign(g.kid, { pause: C.kid.pause, chase: null, goal: null, path: [], search: 0, mode: 'jobs', ran: 0 })
+  Object.assign(g.kid, { pause: C.kid.pause + C.kid.pausePerExtra * Math.max(0, g.crew - 4), chase: null, goal: null, path: [], search: 0, mode: 'jobs', ran: 0 })
   g.roomVersion++
 }
 
@@ -960,6 +973,8 @@ function catSees(g: Game, p: Player): boolean {
   if (!edible(p) || (hidden(p) && p.crouch && dist(g.cat, p) > 3)) return false
   return dist(g.cat, p) < C.cat.sight && lineOfSight(g.cat, p, g.doors, 1.6)
 }
+
+export const catReach = (p: Body, deep = 0) => C.cat.bite + (deep ? 0.65 : p.y > 0.3 ? C.cat.pounce : 0)
 
 function stepCat(g: Game, dt: number) {
   const c = g.cat
@@ -992,7 +1007,7 @@ function stepCat(g: Game, dt: number) {
     const near = dist(c, prey)
     // A paw reaches a little way under furniture. Crawl to the middle to be safe.
     const deep = hidden(prey) && prey.crouch ? depthUnder(prey) : 0
-    if (near < C.cat.bite + (deep ? 1 : 0) && deep < 0.9 && prey.y < C.cat.jump) return eat(g, prey)
+    if (near < catReach(prey, deep) && deep < 0.9 && prey.y < C.cat.jump) return eat(g, prey)
   }
   if (c.goal) {
     const chasing = c.lost === 0
@@ -1061,6 +1076,7 @@ export interface RoomInfo {
   phase: Phase
   mode: Mode
   night: number
+  nights: number
   quota: number
   extra: boolean
   minPlayers: number

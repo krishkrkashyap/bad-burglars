@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { botInput, newBot } from '../shared/bot.ts'
 import { C } from '../shared/constants.ts'
-import { HOUSE, findPath, groundAt, lineOfSight, moveBody, type Body, type Vec } from '../shared/house.ts'
-import { addPlayer, capture, createGame, dropPlayer, eat, houseInfo, jobsLeft, lootInView, makeMess, moveBurglar, noise, removePlayer, returnPlayer, sackValue, startMatch, startNight, step, viewFor, wakeCat, type Game, type Input, type Loot, type Mode, type Player, type TrapKind } from '../shared/sim.ts'
+import { HOUSE, canStand, findPath, groundAt, hidden, lineOfSight, moveBody, mustDuck, type Body, type Vec } from '../shared/house.ts'
+import { addPlayer, capture, catReach, createGame, dropPlayer, eat, houseInfo, jobsLeft, kidReach, lootInView, makeMess, moveBurglar, noise, removePlayer, returnPlayer, sackValue, startMatch, startNight, step, viewFor, wakeCat, type Game, type Input, type Loot, type Mode, type Player, type TrapKind } from '../shared/sim.ts'
 
 const seeded = (s: number) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)
 const start = (n: number, seed = 1, mode: Mode = 'computer') => {
@@ -28,7 +28,7 @@ const place = (p: Player, at: Vec, look?: Vec, y = 0) => { Object.assign(p, { x:
 /** Known items only, everything else gone. */
 const only = (g: Game, ...items: Partial<Loot>[]) => { g.loot = items.map((o, id) => ({ id, kind: 'ring', big: false, value: 50, at: 'floor', by: [], x: 9, z: 23, y: 0, ...o })) }
 const sackFull = (g: Game, value: number) => { g.loot.push({ id: g.loot.length, kind: 'harp', big: true, value, at: 'sack', by: [], x: 0, z: 0, y: 0 }); g.sack.push(g.loot.length - 1) }
-const escape = (g: Game, p: Player) => { place(p, { x: 1.4, z: 26.5 }, HOUSE.window); hold(g, p.id, C.holdEscape + 0.2) }
+const escape = (g: Game, p: Player) => { g.time = Math.min(g.time, C.windowOpens - 5); place(p, { x: 1.4, z: 26.5 }, HOUSE.window); hold(g, p.id, C.holdEscape + 0.2) }
 const trap = (g: Game, kind: TrapKind, at: Vec) => { g.traps.push({ id: g.nextTrap++, kind, ...at, who: null }) }
 const mid = (id: string) => { const r = HOUSE.rooms.find((q) => q.id === id)!; return { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 } }
 
@@ -56,6 +56,32 @@ describe('house', () => {
     const go = (crouch: boolean) => { let p: Vec = { x: 6, z: 3 }; for (let i = 0; i < 30; i++) p = moveBody(p, -0.1, 0, crouch, doors); return p.x }
     expect(go(false)).toBeGreaterThan(4)
     expect(go(true)).toBeLessThan(4)
+  })
+})
+
+describe('nowhere is safe forever', () => {
+  const doors = { open: HOUSE.doors.map(() => true), extra: true }
+  /** Every spot a burglar can stand on: the floor and the top of anything. */
+  const spots: Body[] = []
+  for (let x = 0.4; x < HOUSE.w; x += 0.35) for (let z = 0.4; z < HOUSE.d; z += 0.35) {
+    for (const y of new Set([0, groundAt({ x, z }, 99)])) {
+      const p = { x, z, y, vy: 0 }
+      if (HOUSE.boxes.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y0 < y + C.standing && b.y1 > y + 0.01)) continue
+      const q = moveBody(p, 0, 0, false, doors)
+      if (y < 5 && Math.hypot(q.x - x, q.z - z) < 0.01 && !mustDuck(p) && groundAt(p, y) === y) spots.push(p)
+    }
+  }
+  const cells = (who: 'kid' | 'cat') => { const out: Vec[] = []; for (let x = 0.5; x < HOUSE.w; x++) for (let z = 0.5; z < HOUSE.d; z++) if (canStand({ x, z }, who, true) && findPath(HOUSE.kid, { x, z }, who, true).length) out.push({ x, z }); return out }
+  const missed = (who: 'kid' | 'cat', list: Body[], reach: (p: Body) => number) => {
+    const from = cells(who)
+    return list.filter((p) => !from.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < reach(p) && lineOfSight(c, p, doors))).map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)} y${p.y.toFixed(1)}`)
+  }
+  it('the kid can grab a burglar on any open spot', () => {
+    expect(spots.length).toBeGreaterThan(5000)
+    expect(missed('kid', spots.filter((p) => !hidden(p)), kidReach)).toEqual([])
+  })
+  it('the cat can catch a burglar on anything low', () => {
+    expect(missed('cat', spots.filter((p) => !hidden(p) && p.y < C.cat.jump), (p) => catReach(p))).toEqual([])
   })
 })
 
@@ -515,7 +541,72 @@ describe('end of a night', () => {
   })
 })
 
+describe('review findings', () => {
+  it('loot dropped at a wall stays in the room', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      const g = start(2, seed)
+      only(g, {}, {}, {})
+      const a = g.players[0]
+      place(a, seed % 2 ? { x: 0.56, z: 27 } : { x: 43.4, z: 15.5 })
+      a.pockets = [0, 1, 2]
+      g.loot.forEach((l) => (l.at = 'pocket'))
+      capture(g, a)
+      for (const l of g.loot) expect(l.x > 0.2 && l.x < 43.8, `${l.x}`).toBe(true)
+    }
+  })
+  it('a big item is never left inside a wall', () => {
+    const g = calm(2)
+    only(g, { big: true, kind: 'harp', at: 'held', by: ['p0', 'p1'], x: 10, z: 12 })
+    const [a, b] = g.players
+    a.held = b.held = 0
+    place(a, { x: 6, z: 12.8 }); place(b, { x: 6, z: 15.4 })
+    tick(g)
+    expect(g.loot[0]).toMatchObject({ x: 10, z: 12 })
+  })
+  it('a second crash turns a sleepy cat around', () => {
+    const g = calm(2)
+    g.cat.st = 'returning'
+    makeMess(g, g.players[0], 0)
+    expect(g.cat).toMatchObject({ st: 'waking', prey: 'p0' })
+  })
+  it('someone removed from a trap takes the trap with them', () => {
+    const g = calm(3)
+    trap(g, 'box', { x: 9, z: 17 })
+    place(g.players[0], { x: 9, z: 17 })
+    tick(g)
+    expect(g.traps[0].who).toBe('p0')
+    removePlayer(g, 'p0')
+    expect(g.traps).toEqual([])
+  })
+  it('one burglar under a table cannot stop the chores', () => {
+    const g = start(2)
+    g.traps = []; g.kid.trapT = 1e9; g.kid.pause = 0
+    only(g)
+    const a = g.players[0]
+    g.players[1].hole = 3
+    let lost = 0
+    for (let i = 0; i < 160 / C.tick; i++) { if (a.status === 'free') place(a, { x: 10.5, z: 5.5 }); else lost++; g.cat.st = 'asleep'; g.meter = 0; tick(g) }
+    expect(lost > 0 || g.chores.filter((c) => c.done >= c.need).length > 1).toBe(true)
+  })
+  it('the window opens when the quota is met or time runs short', () => {
+    const g = calm(2)
+    const a = g.players[0]
+    place(a, { x: 1.4, z: 26.5 }, HOUSE.window)
+    hold(g, 'p0', 3)
+    expect([a.status, a.target?.act]).toEqual(['free', 'locked'])
+    sackFull(g, g.quota)
+    hold(g, 'p0', 2.2)
+    expect(a.status).toBe('escaped')
+  })
+})
+
 describe('friends as the kid', () => {
+  it.each([[2, 4], [3, 3], [5, 5], [10, 10]])('gives each of %i players the same number of turns over %i nights', (n, nights) => {
+    const g = start(n, 1, 'turns')
+    while (g.phase === 'night') { g.time = 0; tick(g); if ((g.phase as string) === 'reveal') startNight(g) }
+    expect(g.night).toBe(nights)
+    expect(new Set(g.players.map((p) => p.kidTurns)).size).toBe(1)
+  })
   it('takes turns, counts only burglars for the quota, and plays on after a failed night', () => {
     const g = start(3, 1, 'turns')
     const kids: string[] = []

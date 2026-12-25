@@ -119,7 +119,8 @@ export class UI {
     if (i.phase === 'lobby') return this.lobby(i)
     if (i.phase === 'night') {
       this.shownReveal = null
-      if (this.screen !== 'hud') { this.stopTimers(); this.last.clear(); this.screen = 'hud'; this.hud = this.makeHud(i.players.find((p) => p.id === i.you)?.status === 'kid'); this.root.replaceChildren(this.hud.el, this.toasts, this.notice) }
+      const kid = i.players.find((p) => p.id === i.you)?.status === 'kid'
+      if (this.screen !== 'hud' || this.hud.kid !== kid) { this.stopTimers(); this.last.clear(); this.screen = 'hud'; this.hud = this.makeHud(kid); this.root.replaceChildren(this.hud.el, this.toasts, this.notice) }
       this.micLook(this.hud.mic)
       return
     }
@@ -236,7 +237,7 @@ export class UI {
       u.sack.classList.toggle('done', me.sack >= i.quota)
     }
     this.set(u.time, `${Math.floor(s.time / 60)}:${String(s.time % 60).padStart(2, '0')}`)
-    this.set(u.night, `until Mom is home, night ${i.night} of ${C.nights}`)
+    this.set(u.night, `until Mom is home, night ${i.night} of ${i.nights}`)
     u.time.classList.toggle('late', s.time <= C.momWarning)
 
     // The cat's bar, and one line about the kid.
