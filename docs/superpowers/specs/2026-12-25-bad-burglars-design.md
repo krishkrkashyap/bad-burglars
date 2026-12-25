@@ -22,16 +22,17 @@ All numbers live in `shared/constants.ts` and are tuned from playtests.
 
 ### 2.1 Match
 
-- 3 nights of up to 5 minutes, ending when Mom comes home. A warning sounds 30 seconds before.
+- 3 nights of 5 to 6 minutes depending on the house, ending when Mom comes home. A warning sounds 30 seconds before.
 - Quota per burglar: 80, 130, then 180.
 - A night succeeds if the sack holds the quota and at least one burglar escaped.
-- The host picks who plays the kid: the computer, or the players in turn. Against the computer a failed night ends the match. In turns every night is played, and there are as many nights as players (4 with 2 players), so everyone is the kid equally often. With more than 5 nights each lasts 3.5 minutes.
+- The host picks who plays the kid: the computer, or the players in turn. Against the computer a failed night ends the match. In turns every night is played, and there are as many nights as players (4 with 2 players), so everyone is the kid equally often. With more than 5 nights each is 30% shorter.
 - The player with the most money after the last night wins.
 - A night also ends when every burglar has escaped or is caged. Someone inside the cat keeps it going.
 
 ### 2.2 Loot, sack and pockets
 
 - Small loot (20-60) goes in the hands, then in one of 3 private pockets or the sack. Some of it lies on table tops.
+- Number keys or a tap store the held item in a pocket, or swap it with what is there. The mouse wheel steps through what is already pocketed.
 - Big loot (150-300) needs two burglars, fits only in the sack, and cannot be carried while jumping.
 - The sack is split evenly among escaped burglars. Pockets are theirs alone and do not count for the quota.
 - The window opens once the quota is in the sack, or for the last 60 seconds. Leaving early with a full share is not possible.
@@ -41,22 +42,24 @@ All numbers live in `shared/constants.ts` and are tuned from playtests.
 
 ### 2.3 The kid
 
-- Does 5, 6 or 7 chores a night, plus 2 in the bigger house. Each takes 9 seconds of work.
+- Does more chores in a bigger house and on later nights, see 2.8. Each takes 9 seconds of work.
 - Steered by the computer he does messes first, goes to look at sounds he hears, chases burglars he sees, and runs out of breath after 5.5 seconds. Someone he failed to catch he ignores for a while. With no chores left he roams the house hunting.
 - He sees worse while working, and on the earlier nights. Crouching makes burglars harder to see.
-- Caught burglars drop everything and go into the cage. A friend can free them in 5 noisy seconds. After 60 seconds the lock gives way by itself.
+- Caught burglars drop everything and go into the cage. A friend can free them in 5 noisy seconds. After 60 seconds the lock gives way by itself, sooner when prisoners rattle it. Each one rattling adds to the speed.
 - A player as the kid does chores, sets traps, catches burglars and pokes them out of mouse holes. Mom pays an allowance for chores done, burglars still inside at the end, and a failed robbery. If that player drops out, the computer takes over.
 
 ### 2.4 Mischief
 
-- 12 things can be broken or spilled: plates, bowls, milk tea, a vase, milk, flour, the toy box, laundry, books, ink and shampoo. Some stand on tables.
+- Plates, bowls, milk tea, vases, flour, plants, toys, laundry, books, ink, paint, shampoo, toilet paper and bleach can be broken or spilled with one press. Things on tables can also be shaken down from the floor by holding the button.
 - Each mess is one more chore of 12 seconds. Every mess Mom finds pays each escaped burglar 10 more.
-- Plates, bowls, tea, the vase, milk and ink wake the cat at once.
+- Plates, bowls, tea, vases, ink, paint and bleach wake the cat at once.
 
 ### 2.5 The cat
 
-- Sleeps until noise fills its meter or something loud breaks, then hunts for 45 seconds, starting with the culprit.
-- A swallowed burglar drops everything, is out for 120 seconds, and is then coughed up in the exit room. The cat goes back to sleep after a meal.
+- Sleeps until noise fills its meter or something loud breaks, then hunts, starting with the culprit. It gives up after 30 seconds without seeing anyone, or after 60 seconds in all.
+- It cannot open doors. If a closed door is between it and its basket, it sleeps where it is.
+- Cat toys lie around the house. A thrown toy makes the cat forget who it was after and play for up to 30 seconds, until another burglar comes within 8 metres or someone takes the toy.
+- A swallowed burglar drops everything, is out for 120 seconds, and is then coughed up in the exit room. Scratching its belly from inside makes that 48 seconds, and 30 seconds when two scratch together. The cat goes back to sleep after a meal.
 - It cannot reach mouse holes, anything higher than 2 metres, the inside of a box trap, or far under furniture. The kid can reach everything except mouse holes and the space under furniture. A test scans the whole house for spots that break this. At the edge of furniture its paw still gets you.
 
 ### 2.6 Traps
@@ -75,20 +78,28 @@ Traps can be jumped over or disarmed. Honey cannot be disarmed.
 - Walking is silent, running is not. Jumping reaches 1.3 metres, and toy blocks lead up to tables, the counter and the bed.
 - Crouching fits under low furniture. Connected mouse holes hide a burglar completely and lead to other rooms.
 
-### 2.8 Player count
+### 2.8 Houses and host options
 
-- 2 to 10 players. Quota, loot and noise are set from the number of burglars at the start of each night. Two extra rooms open at 5 burglars.
+| House | Rooms besides the hall | Chores per night | Minutes | Auto picks it for |
+|---|---|---|---|---|
+| Cottage | 4 | 6, 7, 8 | 5 | 2-4 players |
+| House | 6 | 8, 10, 12 | 5.5 | 5-7 |
+| Mansion | 8 | 11, 13, 15 | 6 | 8-10 |
+
+- The host picks the house, few, normal or many traps, and who plays the kid.
+- Rooms are 22 by 16 metres. Each is drawn once as a plan and placed on a grid, so a new house is a list of rooms.
+- Trap numbers grow with the house. Quota, loot and noise depend on the number of burglars.
 
 ## 3. Controls and screen
 
 | Phone | Computer | Action |
 |---|---|---|
-| Left thumb | WASD, Shift to walk | Move |
+| Left thumb | WASD, Shift or right mouse button to walk slowly | Move |
 | Right thumb | Mouse | Look |
-| Yellow button | E | Whatever its label says |
+| Yellow button | E or left mouse button | Whatever its label says |
 | Blue arrow up | Space | Jump, or next mouse hole |
 | Arrow down | C | Crouch |
-| Slots | 1-4 | Pockets, or traps for the kid |
+| Slots | 1-3, wheel | Pockets. Traps for the kid on 1-4 |
 
 - The screen shows the cat's meter, what the kid is doing, the last seen sack total or the chores left, and the time until Mom is home.
 - iPhone browsers do not let a page lock orientation, so portrait shows a prompt to turn the phone.

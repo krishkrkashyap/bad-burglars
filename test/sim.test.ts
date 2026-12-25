@@ -679,6 +679,16 @@ describe('pockets by wheel and number', () => {
     roll(g, WHEEL.prev); roll(g, WHEEL.prev)
     expect([a.held, a.pockets]).toEqual([null, [0, null, 2]])
   })
+  it('keeps working after the item from a pocket is dropped or stashed', () => {
+    const { g, a } = setup()
+    roll(g, WHEEL.prev)
+    expect([a.held, a.home]).toEqual([2, 2])
+    place(a, { x: 13, z: 36.4 }, HOUSE.sack)
+    tap(g, 'p0')
+    expect([a.held, a.home, g.loot[2].at]).toEqual([null, null, 'sack'])
+    roll(g, WHEEL.next)
+    expect(a.held).toBe(0)
+  })
   it('never stores something new by wheel, but numbers do, and swap when full', () => {
     const { g, a } = setup()
     a.held = 1; Object.assign(g.loot[1], { at: 'held', by: ['p0'] })
@@ -709,6 +719,26 @@ describe('the lazy cat', () => {
     place(b, { x: g.cat.x - 5, z: g.cat.z })
     tick(g, {}, 0.2)
     expect(g.cat).toMatchObject({ st: 'hunting', prey: 'p1' })
+  })
+  it('leaves the thrower time to get away, even with a wall or furniture in front', () => {
+    for (const [at, look] of [[{ x: 12, z: 17 }, { x: 20, z: 17 }], [{ x: 24, z: 4.4 }, { x: 24, z: 0 }], [{ x: 30, z: 15.4 }, { x: 30, z: 16 }]] as const) {
+      const g = hunting({ x: at.x + 3, z: at.z + (at.z < 16 ? 1 : 3) })
+      const a = g.players[0]
+      a.held = 0
+      place(a, at, look)
+      tick(g); tap(g, 'p0')
+      expect(g.cat.st, JSON.stringify(at)).toBe('playing')
+      tick(g, {}, C.cat.headStart - 1)
+      expect([a.status, g.cat.st], JSON.stringify(at)).toEqual(['free', 'playing'])
+    }
+  })
+  it('a toy thrown along a wall flies ahead', () => {
+    const g = hunting({ x: 8, z: 20 })
+    const a = g.players[0]
+    a.held = 0
+    place(a, { x: 4, z: 16.6 }, { x: 20, z: 17.4 })
+    tick(g); tap(g, 'p0')
+    expect(dist(g.loot[0], a)).toBeGreaterThan(3)
   })
   it('tires of the toy, which is then gone, and sleeps', () => {
     const g = hunting({ x: 34, z: 10 })

@@ -365,7 +365,7 @@ function layDown(g: Game, l: Loot, at: Vec & { y: number }, spread = 0) {
 
 function releaseHeld(g: Game, p: Player, loud = true) {
   const l = lootById(g, p.held)
-  p.held = null
+  p.held = p.home = null
   if (!l) return
   if (!l.big) {
     layDown(g, l, p, 0.5)
@@ -598,7 +598,7 @@ function perform(g: Game, p: Player, t: Target) {
       break
     case 'stash': {
       const l = g.loot[p.held!]
-      for (const id of l.by) { const q = find(g, id); if (q) q.held = null }
+      for (const id of l.by) { const q = find(g, id); if (q) q.held = q.home = null }
       l.at = 'sack'
       l.by = []
       g.sack.push(l.id)
@@ -694,10 +694,13 @@ function throwToy(g: Game, p: Player) {
   let at: Vec = { x: p.x, z: p.z }
   for (let d = 0.5; d <= C.throwRange; d += 0.5) {
     const q = { x: p.x + Math.sin(p.yaw) * d, z: p.z + Math.cos(p.yaw) * d }
-    if (!g.house.canStand(q, 'cat') || !g.house.lineOfSight(p, q, g.doors)) break
-    at = q
+    // It flies over furniture, but not through walls, and lands where the cat can get at it.
+    if (!g.house.inside(q) || !g.house.lineOfSight(p, q, g.doors)) break
+    // Along a wall it bounces out to the nearest open spot beside its path.
+    const land = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dz]) => ({ x: q.x + dx, z: q.z + dz })).find((o) => g.house.canStand(o, 'cat') && g.house.lineOfSight(q, o, g.doors))
+    if (land) at = land
   }
-  Object.assign(l, { x: at.x, z: at.z, y: 0, at: 'floor', by: [] })
+  Object.assign(l, { x: at.x, z: at.z, y: g.house.canStand(at, 'cat') ? 0 : g.house.groundAt(at, p.y), at: 'floor', by: [] })
   g.lootVersion++
   emit(g, 'toy', at, p.id)
   const c = g.cat
@@ -1068,7 +1071,7 @@ function stepCat(g: Game, dt: number) {
     const toy = lootById(g, c.toy)
     // Whoever takes the toy, stands on the cat, or is new and close by is more fun than the toy.
     const thief = toy?.at !== 'floor' ? find(g, toy?.by[0] ?? null) : undefined
-    const other = edible(thief) ? thief : seen.find((p) => dist(c, p) < (p.id === c.forgot ? 1.8 : C.cat.distracted))
+    const other = edible(thief) ? thief : seen.find((p) => dist(c, p) < (p.id !== c.forgot ? C.cat.distracted : c.t < C.cat.play - C.cat.headStart ? 1.8 : 0))
     if (other) return hunt(g, c, other)
     if (!toy || toy.at !== 'floor' || c.t <= 0) {
       if (toy?.at === 'floor') { toy.at = 'gone'; g.lootVersion++ }

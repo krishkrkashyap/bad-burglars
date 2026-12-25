@@ -130,6 +130,7 @@ export const C = {
     scratch: 1.5, // each scratching burglar speeds up the way out for everyone inside by this much
     chew: 2.5,
     play: 30, // with a toy, unless somebody more interesting walks by
+    headStart: 6, // seconds the thrower can count on, even right next to the cat
     hearsToy: 18,
     distracted: 8, // somebody else this close ends the game
   },

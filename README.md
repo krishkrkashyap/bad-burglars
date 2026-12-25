@@ -42,4 +42,4 @@ npm run bots -- ABCD 4
 | `npm run check` | Type check |
 | `npx tsx scripts/balance.ts 20` | Plays bot nights and prints how they end. Add `turns` for players as the kid |
 
-Every tunable number is in `shared/constants.ts`. Add `?fps` to the address to see the frame rate. On a computer: WASD, Shift to walk, Space to jump, C to crouch, E to act, 1-4 for pockets or traps.
+Every tunable number is in `shared/constants.ts`. Add `?fps` to the address to see the frame rate. On a computer: WASD, Shift or right mouse button to walk slowly, Space to jump, C to crouch, E or left click to act, 1-3 and the wheel for pockets. Houses are lists of rooms in `shared/house.ts`.

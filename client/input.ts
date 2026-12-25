@@ -49,9 +49,11 @@ export class Controls {
     addEventListener('mouseup', (e) => { if (e.button === 0) this.press(false); if (e.button === 2) this.slow = false })
     addEventListener('contextmenu', (e) => { if (document.pointerLockElement) e.preventDefault() })
     addEventListener('wheel', (e) => {
-      if (document.pointerLockElement !== layer || !e.deltaY || e.timeStamp - this.rolled < 110) return
+      // With Shift held, browsers report the wheel as sideways.
+      const roll = e.deltaY || e.deltaX
+      if (document.pointerLockElement !== layer || !roll || e.timeStamp - this.rolled < 110) return
       this.rolled = e.timeStamp
-      this.pocketTap = e.deltaY > 0 ? WHEEL.next : WHEEL.prev
+      this.pocketTap = roll > 0 ? WHEEL.next : WHEEL.prev
     }, { passive: true })
     // iOS: no pinch zoom, no long-press menu while playing.
     document.addEventListener('gesturestart', (e) => e.preventDefault())
