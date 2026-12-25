@@ -115,7 +115,7 @@ export function addPlayer(g: Game, id: string, name: string): Player {
 }
 
 function spawnSpot(i: number): Vec {
-  return { x: HOUSE.spawn.x + ((i % 5) - 2) * 1.2, z: HOUSE.spawn.z + (i < 5 ? -0.7 : 0.7) }
+  return { x: HOUSE.spawn.x + ((i % 5) - 2) * 1.9, z: HOUSE.spawn.z + (i < 5 ? -1.1 : 1.1) }
 }
 
 /** Connection lost: the burglar freezes where they stand. */

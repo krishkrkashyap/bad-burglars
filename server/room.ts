@@ -82,7 +82,14 @@ export class HeistRoom extends Room {
       }
     })
     this.onMessage('*', (client) => { const seat = this.seatOf(client); if (seat) this.badMessage(seat, client) })
-    this.setSimulationInterval(() => this.tick(), C.tick * 1000)
+    // Timers drift, on Windows by more than 10%. Counting real time keeps the game at its true speed.
+    let last = performance.now(), owed = 0
+    this.setSimulationInterval(() => {
+      const now = performance.now()
+      owed = Math.min(owed + (now - last) / 1000, 0.5)
+      last = now
+      for (; owed >= C.tick; owed -= C.tick) this.tick()
+    }, 10)
   }
 
   onJoin(client: Client, options: any) {
