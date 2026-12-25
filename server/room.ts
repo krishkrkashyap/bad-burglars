@@ -1,7 +1,8 @@
 import { Room, ServerError, type Client } from 'colyseus'
 import { randomInt } from 'node:crypto'
 import { C } from '../shared/constants.ts'
-import { TRAPS, active, addPlayer, createGame, dropPlayer, houseInfo, lootInView, removePlayer, returnPlayer, startMatch, startNight, step, toLobby, viewFor, type Input, type RoomInfo } from '../shared/sim.ts'
+import { LAYOUTS, mapFor } from '../shared/house.ts'
+import { TRAPS, WHEEL, active, addPlayer, createGame, dropPlayer, houseInfo, lootInView, removePlayer, returnPlayer, startMatch, startNight, step, toLobby, viewFor, type Input, type RoomInfo } from '../shared/sim.ts'
 import { voiceReady, voiceTicket } from './voice.ts'
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -22,7 +23,7 @@ const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Num
 
 export function readInput(m: any): Input | null {
   if (!m || typeof m !== 'object') return null
-  if (!num(m.seq, 0, 2 ** 40) || !num(m.mx, -1, 1) || !num(m.mz, -1, 1) || !num(m.yaw, -1e4, 1e4) || !num(m.pocket, -1, TRAPS.length - 1) || !Number.isInteger(m.pocket)) return null
+  if (!num(m.seq, 0, 2 ** 40) || !num(m.mx, -1, 1) || !num(m.mz, -1, 1) || !num(m.yaw, -1e4, 1e4) || !(num(m.pocket, -1, TRAPS.length - 1) || m.pocket === WHEEL.next || m.pocket === WHEEL.prev) || !Number.isInteger(m.pocket)) return null
   return { seq: m.seq, mx: m.mx, mz: m.mz, yaw: m.yaw, crouch: m.crouch === true, jump: m.jump === true, use: m.use === true, pocket: m.pocket }
 }
 
@@ -67,10 +68,13 @@ export class HeistRoom extends Room {
       else if (g.phase === 'reveal') this.tooFew() ? toLobby(g) : startNight(g)
       else if (g.phase === 'end') toLobby(g)
     })
-    this.onMessage('mode', (client, mode) => {
-      if (!this.isHost(client) || this.game.phase !== 'lobby' || (mode !== 'computer' && mode !== 'turns')) return
-      this.game.mode = mode
-      this.game.roomVersion++
+    this.onMessage('setup', (client, m) => {
+      const g = this.game
+      if (!this.isHost(client) || g.phase !== 'lobby' || !m || typeof m !== 'object') return
+      if (m.mode === 'computer' || m.mode === 'turns') g.mode = m.mode
+      if (m.map === 'auto' || Object.hasOwn(LAYOUTS, m.map ?? '')) g.mapPick = m.map
+      if (Object.hasOwn(C.trap.level, m.traps ?? '')) g.trapLevel = m.traps
+      g.roomVersion++
     })
     this.onMessage('quit', (client) => {
       const seat = this.seatOf(client)
@@ -218,7 +222,7 @@ export class HeistRoom extends Room {
   private info(you: string): RoomInfo {
     const g = this.game
     return {
-      code: this.roomId, you, host: this.hostId, phase: g.phase, mode: g.mode, night: g.night, nights: g.nights, quota: g.quota, extra: g.doors.extra, minPlayers: MIN_PLAYERS, voice: voiceReady,
+      code: this.roomId, you, host: this.hostId, phase: g.phase, mode: g.mode, night: g.night, nights: g.nights, quota: g.quota, map: g.phase !== 'lobby' ? g.house.id : g.mapPick === 'auto' ? mapFor(Math.max(2, active(g).length)) : g.mapPick, mapPick: g.mapPick, trapLevel: g.trapLevel, minPlayers: MIN_PLAYERS, voice: voiceReady,
       players: active(g).map(({ id, name, color, money, connected, status }) => ({ id, name, color, money, connected, status })),
       reveal: g.reveal,
     }

@@ -1,20 +1,24 @@
 import { C } from './constants.ts'
-import { HOUSE, canStand, clearFloor, clearWalk, depthUnder, dist, fall, findPath, groundAt, hidden, lineOfSight, moveBody, moveKid, mustDuck, nearest, randomSpot, roomAt, underTable, type Body, type Doors, type Vec, type Walker } from './house.ts'
+import { dist, houseOf, mapFor, nearest, LAYOUTS, type Body, type House, type MapId, type Vec, type Walker } from './house.ts'
 
 // The rules. No networking, no rendering, no clock: state in, state out.
 
 export type Phase = 'lobby' | 'night' | 'reveal' | 'end'
 export type Mode = 'computer' | 'turns'
 export type Status = 'free' | 'caged' | 'eaten' | 'escaped' | 'spectator' | 'kid'
-export type LootKind = 'coin' | 'ring' | 'spoon' | 'painting' | 'harp'
+export type LootKind = 'coin' | 'ring' | 'spoon' | 'painting' | 'harp' | 'toy'
+export type MapPick = MapId | 'auto'
+export type TrapLevel = keyof typeof C.trap.level
 export type TrapKind = 'snap' | 'honey' | 'box' | 'bell'
-export type CatState = 'asleep' | 'waking' | 'hunting' | 'eating' | 'returning'
+export type CatState = 'asleep' | 'waking' | 'hunting' | 'playing' | 'eating' | 'returning'
 /** What the kid is up to, for the screen and the animation. */
 export type KidAct = 'walking' | 'working' | 'looking' | 'chasing' | 'resting' | 'free'
-export type Action = 'stash' | 'escape' | 'free' | 'grab' | 'take' | 'open' | 'close' | 'shove' | 'drop' | 'rattle' | 'prank' | 'enter' | 'exit' | 'disarm' | 'lift' | 'catch' | 'job' | 'poke' | 'locked'
+export type Action = 'stash' | 'escape' | 'free' | 'grab' | 'take' | 'open' | 'close' | 'shove' | 'drop' | 'rattle' | 'prank' | 'enter' | 'exit' | 'disarm' | 'lift' | 'catch' | 'job' | 'poke' | 'locked' | 'throw' | 'scratch'
 
+/** pocket: a slot number, or one of the wheel codes below, or -1. */
+export const WHEEL = { next: 10, prev: 11 }
 export interface Input { seq: number; mx: number; mz: number; yaw: number; crouch: boolean; jump: boolean; use: boolean; pocket: number }
-export interface Loot extends Vec { id: number; kind: LootKind; big: boolean; value: number; y: number; at: 'floor' | 'held' | 'pocket' | 'sack'; by: string[] }
+export interface Loot extends Vec { id: number; kind: LootKind; big: boolean; value: number; y: number; at: 'floor' | 'held' | 'pocket' | 'sack' | 'gone'; by: string[] }
 export interface Trap extends Vec { id: number; kind: TrapKind; who: string | null }
 export interface Chore extends Vec { id: number; label: string; need: number; done: number; prank: number }
 export interface Fx extends Vec { k: string; id?: string }
@@ -36,10 +40,13 @@ export interface Player extends Body {
   kz: number
   pockets: (number | null)[]
   held: number | null
+  home: number | null // the pocket the held item came out of
   lastSack: number
   shoveCd: number
   voice: number
   cagedAt: number
+  lock: number // seconds until the cage lock gives way
+  shaking: boolean // scratching the cat's belly, or rattling the cage
   backIn: number // seconds left inside the cat
   hole: number | null
   holeCd: number
@@ -73,7 +80,7 @@ export interface Kid extends Mover {
   bored: string | null
   boredT: number
 }
-export interface Cat extends Mover { st: CatState; t: number; prey: string | null; smell: number; lost: number; goal: Vec | null }
+export interface Cat extends Mover { st: CatState; t: number; prey: string | null; smell: number; lost: number; unseen: number; goal: Vec | null; toy: number | null; forgot: string | null }
 
 export interface RevealRow { id: string; name: string; color: number; status: 'escaped' | 'caged' | 'away' | 'kid'; pockets: { kind: LootKind; value: number }[]; earned: number; money: number }
 export interface Reveal { success: boolean; sack: number; quota: number; share: number; messes: number; bonus: number; jobsDone: number; jobs: number; rows: RevealRow[]; last: boolean; mode: Mode }
@@ -81,6 +88,9 @@ export interface Reveal { success: boolean; sack: number; quota: number; share: 
 export interface Game {
   phase: Phase
   mode: Mode
+  mapPick: MapPick
+  trapLevel: TrapLevel
+  house: House
   night: number
   nights: number
   time: number
@@ -92,7 +102,7 @@ export interface Game {
   players: Player[]
   loot: Loot[]
   sack: number[]
-  doors: Doors
+  doors: boolean[] // which are open
   kid: Kid
   cat: Cat
   chores: Chore[]
@@ -109,14 +119,15 @@ export interface Game {
   clock: number
 }
 
-const newKid = (): Kid => ({ ...HOUSE.kid, yaw: 0, path: [], repath: 0, player: null, mode: 'jobs', act: 'walking', goal: null, chase: null, search: 0, pause: 3, ran: 0, tired: false, job: null, trapT: 12, hurry: false, grabT: 0, bored: null, boredT: 0 })
-const newCat = (): Cat => ({ ...HOUSE.basket, yaw: 0, path: [], repath: 0, st: 'asleep', t: 0, prey: null, smell: 0, lost: 0, goal: null })
-const newDoors = (extra: boolean): Doors => ({ open: HOUSE.doors.map((d) => !!d.startOpen), extra })
+const newKid = (h: House): Kid => ({ ...h.kid, yaw: 0, path: [], repath: 0, player: null, mode: 'jobs', act: 'walking', goal: null, chase: null, search: 0, pause: 3, ran: 0, tired: false, job: null, trapT: 12, hurry: false, grabT: 0, bored: null, boredT: 0 })
+const newCat = (h: House): Cat => ({ ...h.basket, yaw: 0, path: [], repath: 0, st: 'asleep', t: 0, prey: null, smell: 0, lost: 0, unseen: 0, goal: null, toy: null, forgot: null })
+const newDoors = (h: House) => h.doors.map((d) => d.startOpen)
 
 export function createGame(rng: () => number = Math.random): Game {
+  const house = houseOf('cottage')
   return {
-    phase: 'lobby', mode: 'computer', night: 0, nights: C.nights, time: 0, quota: 0, crew: 0, noiseMul: 1, meter: 0, quiet: 0,
-    players: [], loot: [], sack: [], doors: newDoors(false), kid: newKid(), cat: newCat(), chores: [], traps: [], nextTrap: 1, pranked: HOUSE.pranks.map(() => false),
+    phase: 'lobby', mode: 'computer', mapPick: 'auto', trapLevel: 'normal', house, night: 0, nights: C.nights, time: 0, quota: 0, crew: 0, noiseMul: 1, meter: 0, quiet: 0,
+    players: [], loot: [], sack: [], doors: newDoors(house), kid: newKid(house), cat: newCat(house), chores: [], traps: [], nextTrap: 1, pranked: house.pranks.map(() => false),
     fx: [], reveal: null, revealT: 0, lootVersion: 0, roomVersion: 0, houseVersion: 0, rng, clock: 0,
   }
 }
@@ -139,7 +150,7 @@ export function addPlayer(g: Game, id: string, name: string): Player {
   while (used.has(color)) color++
   const p: Player = {
     id, name, color, connected: true, gone: false, status: g.phase === 'lobby' ? 'free' : 'spectator', money: 0, kidTurns: 0,
-    ...spawnSpot(color), y: 0, vy: 0, yaw: Math.PI / 2, ...fresh(), voice: 0, input: null, ack: 0,
+    ...spawnSpot(g, color), y: 0, vy: 0, yaw: Math.PI / 2, ...fresh(), voice: 0, input: null, ack: 0,
   }
   g.players.push(p)
   g.roomVersion++
@@ -147,12 +158,12 @@ export function addPlayer(g: Game, id: string, name: string): Player {
 }
 
 const fresh = () => ({
-  crouch: false, moving: 0, kx: 0, kz: 0, pockets: Array(C.pockets).fill(null) as (number | null)[], held: null, lastSack: 0, shoveCd: 0, cagedAt: 0, backIn: 0,
+  crouch: false, moving: 0, kx: 0, kz: 0, pockets: Array(C.pockets).fill(null) as (number | null)[], held: null, home: null, lastSack: 0, shoveCd: 0, cagedAt: 0, lock: 0, shaking: false, backIn: 0,
   hole: null, holeCd: 0, stuck: 0, stuckBy: null, slow: 1, grace: 0, used: true, holdKey: '', holdT: 0, target: null,
 })
 
-function spawnSpot(i: number): Vec {
-  return { x: HOUSE.spawn.x + ((i % 5) - 2) * 1.9, z: HOUSE.spawn.z + (i < 5 ? -1.1 : 1.1) }
+function spawnSpot(g: Game, i: number): Vec {
+  return { x: g.house.spawn.x + ((i % 5) - 2) * 1.9, z: g.house.spawn.z + (i < 5 ? -1.1 : 1.1) }
 }
 
 /** Connection lost: a burglar freezes where they stand, and the computer takes over the kid. */
@@ -196,14 +207,15 @@ export function startMatch(g: Game) {
   for (const p of g.players) p.money = p.kidTurns = 0
   g.night = 0
   const n = g.players.length
+  g.house = houseOf(g.mapPick === 'auto' ? mapFor(n) : g.mapPick)
   g.nights = g.mode === 'turns' ? (n === 2 ? 4 : n) : C.nights
   startNight(g)
 }
 
 export function toLobby(g: Game) {
   g.players = active(g)
-  Object.assign(g, { phase: 'lobby', night: 0, reveal: null, loot: [], sack: [], meter: 0, kid: newKid(), cat: newCat(), chores: [], traps: [], pranked: HOUSE.pranks.map(() => false), doors: newDoors(false) })
-  g.players.forEach((p, i) => { Object.assign(p, spawnSpot(i), { y: 0, vy: 0 }, fresh(), { status: 'free', money: 0, kidTurns: 0 }) })
+  Object.assign(g, { phase: 'lobby', night: 0, reveal: null, loot: [], sack: [], meter: 0, kid: newKid(g.house), cat: newCat(g.house), chores: [], traps: [], pranked: g.house.pranks.map(() => false), doors: newDoors(g.house) })
+  g.players.forEach((p, i) => { Object.assign(p, spawnSpot(g, i), { y: 0, vy: 0 }, fresh(), { status: 'free', money: 0, kidTurns: 0 }) })
   g.lootVersion++
   g.roomVersion++
   g.houseVersion++
@@ -213,13 +225,13 @@ export function startNight(g: Game) {
   g.night++
   g.phase = 'night'
   g.reveal = null
-  g.time = g.nights > 5 ? C.shortNight : C.nightLength
+  g.time = Math.round(LAYOUTS[g.house.id].time * (g.nights > 5 ? C.shortNight : 1))
   // Someone who left last night must not be paid again, or keep loot numbers that now mean other items.
   for (const p of g.players) if (p.gone) Object.assign(p, fresh(), { status: 'spectator' })
   const here = active(g)
-  here.forEach((p, i) => Object.assign(p, spawnSpot(i), { y: 0, vy: 0, yaw: Math.PI / 2 }, fresh(), { status: 'free' }))
-  g.kid = newKid()
-  g.cat = newCat()
+  here.forEach((p, i) => Object.assign(p, spawnSpot(g, i), { y: 0, vy: 0, yaw: Math.PI / 2 }, fresh(), { status: 'free' }))
+  g.kid = newKid(g.house)
+  g.cat = newCat(g.house)
   if (g.mode === 'turns' && here.length > 1) {
     // Whoever has been the kid least often goes next.
     const next = [...here].sort((a, b) => Number(b.connected) - Number(a.connected) || a.kidTurns - b.kidTurns)[0]
@@ -234,31 +246,32 @@ export function startNight(g: Game) {
   g.noiseMul = 1 - ((1 - C.noiseFactorAt10) * Math.max(0, g.crew - 2)) / 8
   g.meter = 0
   g.quiet = 0
-  g.doors = newDoors(g.crew >= C.extraRoomsAt)
+  g.doors = newDoors(g.house)
   g.sack = []
-  g.pranked = HOUSE.pranks.map(() => false)
+  g.pranked = g.house.pranks.map(() => false)
   g.fx = [{ k: 'night', x: 0, z: 0 }]
   spawnLoot(g)
   spawnChores(g)
   g.traps = []
-  for (let i = 0; i < byNight(g, C.trap.atStart); i++) placeStartTrap(g)
+  for (let i = 0; i < trapCount(g, C.trap.atStart); i++) placeStartTrap(g)
   g.lootVersion++
   g.roomVersion++
   g.houseVersion++
 }
 
-const openRooms = (g: Game) => HOUSE.rooms.filter((r) => !r.extra || g.doors.extra)
+/** Trap numbers grow with the house and the host's setting. */
+const trapCount = (g: Game, list: number[]) => Math.round(byNight(g, list) * C.trap.level[g.trapLevel] * (g.house.rooms.length / 5))
 const pick = <T,>(g: Game, list: T[]): T => list[Math.floor(g.rng() * list.length)]
 
 function spawnLoot(g: Game) {
   g.loot = []
-  const bag = openRooms(g).flatMap((r) => Array<typeof r>(r.loot).fill(r))
-  const tops = HOUSE.boxes.filter((b) => (b.kind === 'table' || b.kind === 'counter') && (b.x0 < 44 || g.doors.extra))
+  const bag = g.house.rooms.flatMap((r) => Array<typeof r>(r.loot).fill(r))
+  const tops = g.house.boxes.filter((b) => (b.kind === 'table' || b.kind === 'counter'))
   const between = ([a, b]: number[]) => Math.round((a + g.rng() * (b - a)) / 5) * 5
   const put = (kind: LootKind, big: boolean, value: number) => {
     const top = pick(g, tops)
-    const high = !big && g.rng() < C.highLoot
-    const at = high ? { x: top.x0 + 0.5 + g.rng() * (top.x1 - top.x0 - 1), z: top.z0 + 0.4 + g.rng() * (top.z1 - top.z0 - 0.8), y: top.y1 } : { ...randomSpot(pick(g, bag), g.rng, g.doors.extra), y: 0 }
+    const high = !big && kind !== 'toy' && g.rng() < C.highLoot
+    const at = high ? { x: top.x0 + 0.5 + g.rng() * (top.x1 - top.x0 - 1), z: top.z0 + 0.4 + g.rng() * (top.z1 - top.z0 - 0.8), y: top.y1 } : { ...g.house.randomSpot(pick(g, bag), g.rng), y: 0 }
     g.loot.push({ id: g.loot.length, kind, big, value, at: 'floor', by: [], ...at })
   }
   let small = 0, total = 0
@@ -273,11 +286,13 @@ function spawnLoot(g: Game) {
     put(v < 225 ? 'painting' : 'harp', true, v)
     total += v
   }
+  const toys = byNight(g, C.toys) + Math.floor(g.crew / 4)
+  for (let i = 0; i < toys; i++) put('toy', false, 0)
 }
 
 function spawnChores(g: Game) {
-  const list = HOUSE.jobs.filter((j) => !j.extra || g.doors.extra)
-  const want = byNight(g, C.kid.chores) + (g.doors.extra ? C.kid.extraChores : 0)
+  const list = [...g.house.jobs]
+  const want = byNight(g, LAYOUTS[g.house.id].chores)
   g.chores = []
   while (g.chores.length < want && list.length) {
     const [j] = list.splice(Math.floor(g.rng() * list.length), 1)
@@ -303,7 +318,7 @@ function endNight(g: Game) {
   // The final standings also list players who missed the night but still have money.
   const rows = g.players.filter((p) => p.status !== 'spectator' || (last && p.money > 0)).map((p): RevealRow => {
     const status = p.status === 'escaped' || p.status === 'kid' ? p.status : p.status === 'spectator' ? 'away' : 'caged'
-    const pockets = p.pockets.filter((id) => id !== null).map((id) => ({ kind: g.loot[id].kind, value: g.loot[id].value }))
+    const pockets = p.pockets.filter((id): id is number => id !== null && g.loot[id].value > 0).map((id) => ({ kind: g.loot[id].kind, value: g.loot[id].value }))
     let earned = success && status === 'escaped' ? share + bonus + pockets.reduce((n, l) => n + l.value, 0) : 0
     // Mom's allowance: for work done, burglars caught, and a robbery that failed.
     if (status === 'kid') earned = Math.round((byNight(g, C.quotaPerPlayer) * (0.5 * (g.chores.length ? jobsDone / g.chores.length : 1) + 0.2 * Math.min(3, caught) + (success ? 0 : 0.5))) / 5) * 5
@@ -341,10 +356,10 @@ const kidIsComputer = (g: Game) => !find(g, g.kid.player)?.connected
 
 function layDown(g: Game, l: Loot, at: Vec & { y: number }, spread = 0) {
   const a = g.rng() * Math.PI * 2
-  const p = moveBody(at, Math.cos(a) * spread, Math.sin(a) * spread, true, g.doors)
+  const p = g.house.moveBody(at, Math.cos(a) * spread, Math.sin(a) * spread, true, g.doors)
   // Never through a wall, where nobody could pick it up.
-  const to = lineOfSight(at, p, g.doors) ? p : at
-  Object.assign(l, { x: to.x, z: to.z, y: groundAt(to, at.y), at: 'floor', by: [] })
+  const to = g.house.lineOfSight(at, p, g.doors) ? p : at
+  Object.assign(l, { x: to.x, z: to.z, y: g.house.groundAt(to, at.y), at: 'floor', by: [] })
   g.lootVersion++
 }
 
@@ -374,23 +389,26 @@ function dropEverything(g: Game, p: Player) {
   })
 }
 
-function pocketTap(g: Game, p: Player, slot: number) {
-  const inSlot = p.pockets[slot]
+/** Slot buttons store what is in the hand, or swap it for what is in the slot. The wheel steps through what is already pocketed. */
+function pocketTap(g: Game, p: Player, code: number) {
   const held = lootById(g, p.held)
-  if (inSlot === null && held && !held.big) {
-    held.at = 'pocket'
-    held.by = [p.id]
-    p.pockets[slot] = held.id
-    p.held = null
-    g.lootVersion++
-  } else if (inSlot !== null && inSlot !== undefined && p.held === null) {
-    const l = g.loot[inSlot]
-    l.at = 'held'
-    l.by = [p.id]
-    p.held = l.id
-    p.pockets[slot] = null
-    g.lootVersion++
+  if (held?.big) return
+  const into = (slot: number) => { held!.at = 'pocket'; held!.by = [p.id]; p.pockets[slot] = held!.id; p.held = null; p.home = null }
+  const outOf = (slot: number) => { const l = g.loot[p.pockets[slot]!]; l.at = 'held'; l.by = [p.id]; p.held = l.id; p.pockets[slot] = null; p.home = slot }
+  g.lootVersion++
+  if (code < C.pockets) {
+    const other = p.pockets[code]
+    if (held) into(code)
+    if (other !== null) { p.pockets[code] = other; outOf(code); if (held) { p.pockets[code] = held.id; p.home = null } }
+    return
   }
+  // Something just picked up has no pocket yet. Storing it is what 1, 2 and 3 are for.
+  if (held && p.home === null) return emit(g, 'nope', p, p.id)
+  const from = p.home
+  if (held && from !== null) into(from)
+  // One full round goes through every pocket and ends with empty hands.
+  const step = code === WHEEL.next ? 1 : -1
+  for (let i = from === null ? (step > 0 ? 0 : C.pockets - 1) : from + step; i >= 0 && i < C.pockets; i += step) if (p.pockets[i] !== null) return outOf(i)
 }
 
 // ---- Traps ----
@@ -399,8 +417,8 @@ export const TRAPS: TrapKind[] = ['snap', 'honey', 'box', 'bell']
 export const trapNames: Record<TrapKind, string> = { snap: 'mousetrap', honey: 'honey', box: 'box trap', bell: 'bell' }
 
 function addTrap(g: Game, kind: TrapKind, at: Vec): boolean {
-  if (!canStand(at, 'cat', g.doors.extra) || g.traps.some((t) => dist(t, at) < 2.2) || dist(at, HOUSE.sack) < 3 || dist(at, HOUSE.window) < 3 || dist(at, HOUSE.spawn) < 5 || HOUSE.holes.some((h) => dist(h, at) < 1.6)) return false
-  const most = byNight(g, C.trap.most)
+  if (!g.house.canStand(at, 'cat') || g.traps.some((t) => dist(t, at) < 2.2) || dist(at, g.house.sack) < 3 || dist(at, g.house.window) < 3 || dist(at, g.house.spawn) < 5 || g.house.holes.some((h) => dist(h, at) < 1.6)) return false
+  const most = trapCount(g, C.trap.most)
   if (g.traps.length >= most) {
     const old = g.traps.findIndex((t) => t.who === null)
     if (old < 0) return false
@@ -412,7 +430,7 @@ function addTrap(g: Game, kind: TrapKind, at: Vec): boolean {
 }
 
 function placeStartTrap(g: Game) {
-  for (let i = 0; i < 20; i++) if (addTrap(g, pick(g, TRAPS), randomSpot(pick(g, openRooms(g).filter((r) => r.id !== 'exit')), g.rng, g.doors.extra))) return
+  for (let i = 0; i < 20; i++) if (addTrap(g, pick(g, TRAPS), g.house.randomSpot(pick(g, g.house.rooms.filter((r) => r.kind !== 'exit')), g.rng))) return
 }
 
 const removeTrap = (g: Game, id: number) => {
@@ -466,11 +484,11 @@ const facing = (p: Vec & { yaw: number }, to: Vec) => {
   return ((to.x - p.x) * Math.sin(p.yaw) + (to.z - p.z) * Math.cos(p.yaw)) / d
 }
 
-export const names: Record<LootKind, string> = { coin: 'coin', ring: 'ring', spoon: 'spoon', painting: 'painting', harp: 'golden harp' }
-const openHoles = (g: Game) => HOUSE.holes.flatMap((h, i) => (h.extra && !g.doors.extra ? [] : [i]))
+export const names: Record<LootKind, string> = { coin: 'coin', ring: 'ring', spoon: 'spoon', painting: 'painting', harp: 'golden harp', toy: 'cat toy' }
+const openHoles = (g: Game) => g.house.holes.map((_, i) => i)
 
 /** Finds the best thing within reach and in front. */
-function chooser(p: Vec & { yaw: number }, doors: Doors) {
+function chooser(g: Game, p: Vec & { yaw: number }) {
   let best: Target | null = null
   let bestScore = Infinity
   return {
@@ -480,7 +498,7 @@ function chooser(p: Vec & { yaw: number }, doors: Doors) {
       const f = facing(p, at)
       if (d > reach || (f < 0.35 && d > 0.7)) return
       const score = d + (1 - f) * 2 + bias
-      if (score < bestScore && (!inSight || lineOfSight(p, at, doors))) { bestScore = score; best = t }
+      if (score < bestScore && (!inSight || g.house.lineOfSight(p, at, g.doors))) { bestScore = score; best = t }
     },
   }
 }
@@ -488,70 +506,76 @@ function chooser(p: Vec & { yaw: number }, doors: Doors) {
 function targetForKid(g: Game, p: Player): Target | null {
   const k = g.kid
   if (k.pause > 0) return null
-  const c = chooser({ x: k.x, z: k.z, yaw: p.yaw }, g.doors)
+  const c = chooser(g, { x: k.x, z: k.z, yaw: p.yaw })
   for (const q of g.players) if (canCatch(g, q)) c.consider(q, C.kid.reachHigh, { act: 'catch', id: q.id, label: `Catch ${q.name}!`, hold: C.kid.grab }, -5, true)
   for (const j of g.chores) if (j.done < j.need) c.consider(j, 1.9, { act: 'job', id: j.id, label: j.label, hold: j.need })
-  for (const i of openHoles(g)) c.consider(HOUSE.holes[i], 2.4, { act: 'poke', id: i, label: 'Poke the mouse hole', hold: C.kid.poke }, 1)
+  for (const i of openHoles(g)) c.consider(g.house.holes[i], 2.4, { act: 'poke', id: i, label: 'Poke the mouse hole', hold: C.kid.poke }, 1)
   return c.best
 }
 
 export function targetFor(g: Game, p: Player): Target | null {
   if (g.phase !== 'night') return null
   if (p.status === 'kid') return targetForKid(g, p)
-  if (p.status === 'caged') return { act: 'rattle', id: 0, label: 'Rattle bars', hold: 0 }
+  if (p.status === 'caged') return { act: 'rattle', id: 0, label: 'Rattle the lock', hold: 0 }
+  if (p.status === 'eaten') return { act: 'scratch', id: 0, label: 'Scratch its belly!', hold: 0 }
   if (p.status !== 'free' || p.stuckBy !== null) return null
   if (p.hole !== null) return { act: 'exit', id: p.hole, label: 'Come out', hold: 0 }
   const held = lootById(g, p.held)
-  const c = chooser(p, g.doors)
+  const c = chooser(g, p)
   const level = (y: number) => Math.abs(y - p.y) < C.reachUp
   const onFloor = level(0)
   const stashFrom = held?.big ? C.sackReach + 1 : C.sackReach
-  if (onFloor && held && !(held.big && held.by.length < 2)) c.consider(HOUSE.sack, stashFrom, { act: 'stash', id: 0, label: `Put in sack $${held.value}`, hold: 0 }, -1)
+  // With the cat about, a toy in the hand is for throwing.
+  const catNear = g.cat.st === 'hunting' || g.cat.st === 'waking'
+  if (held?.kind === 'toy' && catNear && dist(p, g.cat) < C.cat.hearsToy) return { act: 'throw', id: held.id, label: 'Throw the toy!', hold: 0 }
+  if (onFloor && held && held.kind !== 'toy' && !(held.big && held.by.length < 2)) c.consider(g.house.sack, stashFrom, { act: 'stash', id: 0, label: `Put in sack $${held.value}`, hold: 0 }, -1)
   if (held?.big) return c.best ?? { act: 'drop', id: held.id, label: held.by.length < 2 ? 'Let go (need a friend)' : 'Drop', hold: 0 }
 
   if (onFloor) {
     const open = g.time <= C.windowOpens || sackValue(g) >= g.quota
-    c.consider(HOUSE.window, 2.2, open ? { act: 'escape', id: 0, label: 'Escape', hold: C.holdEscape } : { act: 'locked', id: 0, label: 'Fill the sack first', hold: 0 })
-    if (g.players.some((q) => q.status === 'caged' && !q.gone)) c.consider(nearest(p, HOUSE.cage), 1.8, { act: 'free', id: 0, label: 'Free friend', hold: C.holdFree }, -1, true)
-    for (const d of HOUSE.doors) {
-      if (d.extra && !g.doors.extra) continue
-      const open = g.doors.open[d.id]
+    c.consider(g.house.window, 2.2, open ? { act: 'escape', id: 0, label: 'Escape', hold: C.holdEscape } : { act: 'locked', id: 0, label: 'Fill the sack first', hold: 0 })
+    if (g.players.some((q) => q.status === 'caged' && !q.gone)) c.consider(nearest(p, g.house.cage), 1.8, { act: 'free', id: 0, label: 'Free friend', hold: C.holdFree }, -1, true)
+    for (const d of g.house.doors) {
+      const open = g.doors[d.id]
       // An open door only offers to close from its hinge side, so doorways stay easy to walk through.
       c.consider(open ? hinge(d) : nearest(p, d), open ? 1.3 : 1.6, { act: open ? 'close' : 'open', id: d.id, label: open ? 'Close door' : 'Open door', hold: 0 }, open ? 0.6 : 0)
     }
-    for (const i of openHoles(g)) c.consider(HOUSE.holes[i], 1.5, { act: 'enter', id: i, label: 'Hide in the hole', hold: 0 })
+    for (const i of openHoles(g)) c.consider(g.house.holes[i], 1.5, { act: 'enter', id: i, label: 'Hide in the hole', hold: 0 })
     for (const t of g.traps) {
       const friend = t.who && t.who !== p.id ? find(g, t.who) : null
       if (friend) c.consider(t, 2, { act: 'lift', id: t.id, label: `Free ${friend.name}`, hold: C.holdLift }, -2, true)
       else if (!t.who && t.kind !== 'honey') c.consider(t, 1.9, { act: 'disarm', id: t.id, label: `Disarm the ${trapNames[t.kind]}`, hold: C.holdDisarm }, 0.3, true)
     }
   }
-  HOUSE.pranks.forEach((k, i) => {
-    if (!g.pranked[i] && level(k.y) && (!k.extra || g.doors.extra)) c.consider(k, 1.8, { act: 'prank', id: i, label: k.does, hold: C.holdPrank }, 0.2, true)
+  g.house.pranks.forEach((k, i) => {
+    if (g.pranked[i]) return
+    if (level(k.y)) c.consider(k, 1.9, { act: 'prank', id: i, label: k.does, hold: 0 }, 0.2, true)
+    // Too high to reach? Shake the furniture until it falls.
+    else if (onFloor && k.y > 1) c.consider(k, 3.2, { act: 'prank', id: i, label: `Shake: ${k.does.toLowerCase()}`, hold: C.holdShake }, 1.2, true)
   })
   if (!held) {
     for (const l of g.loot) {
       if ((l.at !== 'floor' && !(l.big && l.at === 'held' && l.by.length === 1)) || !level(l.y)) continue
-      c.consider(l, l.big ? C.reach + 0.5 : C.reach, { act: 'grab', id: l.id, label: `${l.big ? 'Lift' : 'Grab'} ${names[l.kind]} $${l.value}`, hold: 0 }, 0, true)
+      c.consider(l, l.big ? C.reach + 0.5 : C.reach, { act: 'grab', id: l.id, label: l.kind === 'toy' ? 'Grab the cat toy' : `${l.big ? 'Lift' : 'Grab'} ${names[l.kind]} $${l.value}`, hold: 0 }, 0, true)
     }
-    if (onFloor && g.sack.some((id) => !g.loot[id].big)) c.consider(HOUSE.sack, C.sackReach, { act: 'take', id: 0, label: 'Take from sack', hold: C.holdTake })
+    if (onFloor && g.sack.some((id) => !g.loot[id].big)) c.consider(g.house.sack, C.sackReach, { act: 'take', id: 0, label: 'Take from sack', hold: C.holdTake })
     if (p.shoveCd <= 0) for (const q of g.players) if (q !== p && q.status === 'free' && !q.gone && q.hole === null && level(q.y)) c.consider(q, 1.6, { act: 'shove', id: q.id, label: `Shove ${q.name}`, hold: 0 }, 0.4, true)
   }
-  return c.best ?? (held ? { act: 'drop', id: held.id, label: 'Drop', hold: 0 } : null)
+  return c.best ?? (held ? { act: held.kind === 'toy' ? 'throw' : 'drop', id: held.id, label: held.kind === 'toy' ? 'Throw the toy' : 'Drop', hold: 0 } : null)
 }
 
 export const hinge = (d: { x0: number; z0: number; axis: 'x' | 'z' }): Vec => (d.axis === 'x' ? { x: d.x0 + 0.3, z: d.z0 + 0.12 } : { x: d.x0 + 0.12, z: d.z0 + 0.3 })
 
 function freeFromCage(g: Game, q: Player) {
   const i = g.players.indexOf(q)
-  Object.assign(q, moveBody({ x: 37.4 - (i % 3) * 0.8, z: 5.8 }, 0, 0, false, g.doors), { status: 'free', y: 0, vy: 0, used: true, grace: C.trap.grace })
+  Object.assign(q, g.house.moveBody({ x: g.house.cageOut.x + (i % 2) * 0.8, z: g.house.cageOut.z + ((i % 3) - 1) * 0.8 }, 0, 0, false, g.doors), { status: 'free', y: 0, vy: 0, used: true, shaking: false, grace: C.trap.grace })
   g.roomVersion++
   emit(g, 'freed', q, q.id)
 }
 
 function comeOut(g: Game, p: Player) {
-  const h = HOUSE.holes[p.hole!]
-  Object.assign(p, { hole: null, x: h.x + h.dx * 0.5, z: h.z + h.dz * 0.5, y: 0, vy: 0, holeCd: C.holeCooldown })
+  const h = g.house.holes[p.hole!]
+  Object.assign(p, { hole: null, x: h.x, z: h.z + h.dz * 0.5, y: 0, vy: 0, holeCd: C.holeCooldown })
 }
 
 function perform(g: Game, p: Player, t: Target) {
@@ -561,12 +585,16 @@ function perform(g: Game, p: Player, t: Target) {
       l.at = 'held'
       l.by = [...l.by, p.id]
       p.held = l.id
+      p.home = null
       g.lootVersion++
       emit(g, l.big ? 'lift' : 'grab', p, p.id)
       break
     }
     case 'drop':
       releaseHeld(g, p)
+      break
+    case 'throw':
+      throwToy(g, p)
       break
     case 'stash': {
       const l = g.loot[p.held!]
@@ -575,7 +603,7 @@ function perform(g: Game, p: Player, t: Target) {
       l.by = []
       g.sack.push(l.id)
       g.lootVersion++
-      emit(g, 'stash', HOUSE.sack, p.id)
+      emit(g, 'stash', g.house.sack, p.id)
       break
     }
     case 'take': {
@@ -584,13 +612,14 @@ function perform(g: Game, p: Player, t: Target) {
       g.loot[id].at = 'held'
       g.loot[id].by = [p.id]
       p.held = id
+      p.home = null
       g.lootVersion++
       break
     }
     case 'open':
     case 'close': {
-      const d = HOUSE.doors[t.id as number]
-      g.doors.open[d.id] = t.act === 'open'
+      const d = g.house.doors[t.id as number]
+      g.doors[d.id] = t.act === 'open'
       if (!p.crouch) noise(g, 'door', p)
       emit(g, p.crouch ? 'softdoor' : 'door', nearest(p, d))
       break
@@ -624,7 +653,7 @@ function perform(g: Game, p: Player, t: Target) {
       break
     }
     case 'enter':
-      Object.assign(p, { hole: t.id as number, x: HOUSE.holes[t.id as number].x, z: HOUSE.holes[t.id as number].z, y: 0, vy: 0, kx: 0, kz: 0, moving: 0, holeCd: C.holeCooldown, crouch: false })
+      Object.assign(p, { hole: t.id as number, x: g.house.holes[t.id as number].x, z: g.house.holes[t.id as number].z, y: 0, vy: 0, kx: 0, kz: 0, moving: 0, holeCd: C.holeCooldown, crouch: false })
       emit(g, 'hole', p, p.id)
       break
     case 'exit':
@@ -652,15 +681,35 @@ function perform(g: Game, p: Player, t: Target) {
       // Everyone in there scrambles to some other hole and tumbles out.
       const others = openHoles(g).filter((i) => i !== t.id)
       for (const q of free(g)) if (q.hole === t.id) { q.hole = pick(g, others); comeOut(g, q); emit(g, 'poked', q, q.id) }
-      emit(g, 'poke', HOUSE.holes[t.id as number])
+      emit(g, 'poke', g.house.holes[t.id as number])
       break
     }
   }
 }
 
+/** A squeaky toy: the cat forgets who it was after. */
+function throwToy(g: Game, p: Player) {
+  const l = g.loot[p.held!]
+  p.held = p.home = null
+  let at: Vec = { x: p.x, z: p.z }
+  for (let d = 0.5; d <= C.throwRange; d += 0.5) {
+    const q = { x: p.x + Math.sin(p.yaw) * d, z: p.z + Math.cos(p.yaw) * d }
+    if (!g.house.canStand(q, 'cat') || !g.house.lineOfSight(p, q, g.doors)) break
+    at = q
+  }
+  Object.assign(l, { x: at.x, z: at.z, y: 0, at: 'floor', by: [] })
+  g.lootVersion++
+  emit(g, 'toy', at, p.id)
+  const c = g.cat
+  if ((c.st === 'hunting' || c.st === 'waking') && dist(c, at) < C.cat.hearsToy) {
+    Object.assign(c, { st: 'playing', t: C.cat.play, toy: l.id, forgot: c.prey ?? p.id, prey: null, smell: 0, goal: null, path: [] })
+    emit(g, 'play', c, c.forgot ?? undefined)
+  }
+}
+
 /** Mischief: one more chore for the kid, and a very interested cat. */
 export function makeMess(g: Game, p: Player, i: number) {
-  const k = HOUSE.pranks[i]
+  const k = g.house.pranks[i]
   g.pranked[i] = true
   g.chores.push({ id: g.chores.length, label: k.chore, x: k.mx, z: k.mz, need: C.kid.mess, done: 0, prank: i })
   g.houseVersion++
@@ -673,30 +722,33 @@ export function makeMess(g: Game, p: Player, i: number) {
 // ---- Burglars ----
 
 /** One step of a burglar's body. The phone runs this same function to predict its own movement. */
-export function moveBurglar(p: Body, input: Pick<Input, 'mx' | 'mz' | 'crouch' | 'jump'>, held: { big: boolean; by: string[] } | undefined, mul: number, doors: Doors, dt: number): Body & { speed: number; low: boolean; hit: number } {
-  const low = input.crouch || mustDuck(p)
+export function moveBurglar(p: Body, input: Pick<Input, 'mx' | 'mz' | 'crouch' | 'jump'>, held: { big: boolean; by: string[] } | undefined, mul: number, house: House, open: boolean[], dt: number): Body & { speed: number; low: boolean; hit: number } {
+  const low = input.crouch || house.mustDuck(p)
   const body = { x: p.x, z: p.z, y: p.y, vy: p.vy }
-  if (input.jump && !low && !held?.big && mul >= 1 && body.vy <= 0 && body.y <= groundAt(body, body.y) + 0.01) body.vy = C.jump
+  if (input.jump && !low && !held?.big && mul >= 1 && body.vy <= 0 && body.y <= house.groundAt(body, body.y) + 0.01) body.vy = C.jump
   const stick = Math.min(1, Math.hypot(input.mx, input.mz))
   let speed = 0
   if (stick >= 0.1) speed = held?.big ? (held.by.length < 2 ? 0 : C.carryBig) : low ? C.crouch : stick >= C.runStick ? C.run : C.walk
   speed *= mul
   if (speed) {
     const k = (speed * dt) / Math.hypot(input.mx, input.mz)
-    Object.assign(body, moveBody(body, input.mx * k, input.mz * k, low, doors))
+    Object.assign(body, house.moveBody(body, input.mx * k, input.mz * k, low, open))
   }
-  const f = fall(body, low, dt)
+  const f = house.fall(body, low, dt)
   return { x: body.x, z: body.z, y: f.y, vy: f.vy, speed, low, hit: f.hit }
 }
 
 /** One step of the kid when a player steers him. */
-export function moveGiant(p: Vec, input: Pick<Input, 'mx' | 'mz'>, tired: boolean, extra: boolean, dt: number): Vec & { speed: number } {
+export function moveGiant(p: Vec, input: Pick<Input, 'mx' | 'mz'>, tired: boolean, house: House, dt: number): Vec & { speed: number } {
   const stick = Math.min(1, Math.hypot(input.mx, input.mz))
   const speed = stick < 0.1 ? 0 : stick >= C.runStick && !tired ? C.kid.run : C.kid.walk
   if (!speed) return { x: p.x, z: p.z, speed: 0 }
   const k = (speed * dt) / Math.hypot(input.mx, input.mz)
-  return { ...moveKid(p, input.mx * k, input.mz * k, extra), speed }
+  return { ...house.moveKid(p, input.mx * k, input.mz * k), speed }
 }
+
+/** How many are scratching or rattling together. */
+const shakers = (g: Game, status: Status) => g.players.filter((p) => p.status === status && p.shaking && !p.gone).length
 
 function stepPlayer(g: Game, p: Player, dt: number) {
   p.shoveCd = Math.max(0, p.shoveCd - dt)
@@ -706,25 +758,29 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   if (p.status === 'eaten') {
     p.x = g.cat.x
     p.z = g.cat.z
-    p.backIn -= dt
+    p.backIn -= dt * (1 + C.cat.scratch * shakers(g, 'eaten'))
     if (p.backIn <= 0) {
-      Object.assign(p, spawnSpot(p.color % 10), { status: 'free', y: 0, vy: 0, grace: C.trap.grace, used: true })
+      Object.assign(p, spawnSpot(g, p.color % 10), { status: 'free', y: 0, vy: 0, grace: C.trap.grace, used: true, shaking: false })
       g.roomVersion++
       emit(g, 'back', p, p.id)
     }
   }
-  if (p.status === 'caged' && g.phase === 'night' && g.clock - p.cagedAt > C.cageTime) freeFromCage(g, p)
+  if (p.status === 'caged' && g.phase === 'night') {
+    p.lock -= dt * (1 + C.rattleHelps * shakers(g, 'caged'))
+    if (p.lock <= 0) freeFromCage(g, p)
+  }
   if (p.status === 'free' && p.stuckBy === null && (p.kx || p.kz)) {
-    Object.assign(p, moveBody(p, p.kx * dt, p.kz * dt, p.crouch, g.doors))
+    Object.assign(p, g.house.moveBody(p, p.kx * dt, p.kz * dt, p.crouch, g.doors))
     p.kx *= 0.7
     p.kz *= 0.7
     if (Math.hypot(p.kx, p.kz) < 0.3) p.kx = p.kz = 0
   }
   const input = p.input
   if (!input) {
+    p.shaking = false
     p.moving = 0
     p.target = null
-    if (p.status === 'free' && p.hole === null && (p.y > 0 || p.vy)) { const f = fall(p, p.crouch, dt); p.y = f.y; p.vy = f.vy }
+    if (p.status === 'free' && p.hole === null && (p.y > 0 || p.vy)) { const f = g.house.fall(p, p.crouch, dt); p.y = f.y; p.vy = f.vy }
     return
   }
   p.input = null
@@ -733,24 +789,24 @@ function stepPlayer(g: Game, p: Player, dt: number) {
   if (p.status === 'kid') { stepKidPlayer(g, p, input, dt); return }
   p.moving = 0
   if (p.status === 'free' && p.hole === null) {
-    const b = moveBurglar(p, input, lootById(g, p.held), p.stuckBy !== null ? 0 : p.slow, g.doors, dt)
+    const b = moveBurglar(p, input, lootById(g, p.held), p.stuckBy !== null ? 0 : p.slow, g.house, g.doors, dt)
     if (b.vy > 0 && p.vy <= 0) emit(g, 'jump', p, p.id)
     Object.assign(p, { x: b.x, z: b.z, y: b.y, vy: b.vy, crouch: b.low })
     p.moving = b.speed >= C.run ? 2 : b.speed ? 1 : 0
-    if (p.moving === 2 && b.y - groundAt(b, b.y) < 0.05) noise(g, 'run', p, dt)
+    if (p.moving === 2 && b.y - g.house.groundAt(b, b.y) < 0.05) noise(g, 'run', p, dt)
     if (b.hit > C.jump * 0.7) { noise(g, 'land', p, b.hit / C.jump); emit(g, 'land', p, p.id) }
   } else if (p.hole !== null && input.jump && p.holeCd <= 0) {
     // Crawl through the walls to the next hole.
     const open = openHoles(g)
     p.hole = open[(open.indexOf(p.hole) + 1) % open.length]
-    p.x = HOUSE.holes[p.hole].x
-    p.z = HOUSE.holes[p.hole].z
+    p.x = g.house.holes[p.hole].x
+    p.z = g.house.holes[p.hole].z
     p.holeCd = C.holeCooldown
     emit(g, 'hole', p, p.id)
   }
   if (g.phase !== 'night') return
   if (p.voice > C.voiceFloor && (p.status === 'free' || p.status === 'caged')) noise(g, 'voice', p, p.voice * dt, p.voice)
-  if (p.status === 'free' && p.hole === null && p.stuckBy === null && input.pocket >= 0 && input.pocket < C.pockets) pocketTap(g, p, input.pocket)
+  if (p.status === 'free' && p.hole === null && p.stuckBy === null && (input.pocket >= WHEEL.next || (input.pocket >= 0 && input.pocket < C.pockets))) pocketTap(g, p, input.pocket)
   useButton(g, p, input, dt)
 }
 
@@ -758,6 +814,7 @@ function useButton(g: Game, p: Player, input: Input, dt: number) {
   const t = (p.target = targetFor(g, p))
   const pressed = input.use && !p.used
   p.used = input.use
+  p.shaking = input.use && (t?.act === 'rattle' || t?.act === 'scratch')
   if (!t) { p.holdT = 0; return }
   const key = `${t.act}:${t.id}`
   const beat = (now: number, perSecond: number) => Math.floor(now * perSecond) !== Math.floor((now - dt) * perSecond)
@@ -766,6 +823,10 @@ function useButton(g: Game, p: Player, input: Input, dt: number) {
       noise(g, 'rattle', p, dt)
       if (beat(g.clock, 4)) emit(g, 'rattle', p)
     }
+    return
+  }
+  if (t.act === 'scratch') {
+    if (input.use && beat(g.clock, 3)) emit(g, 'scratch', g.cat)
     return
   }
   if (t.act === 'job') {
@@ -802,17 +863,17 @@ function stepCarried(g: Game) {
     if (dist(a, b) > C.carryBreak) { releaseHeld(g, a); continue }
     const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }
     // Carried around a corner it stays at its last open spot, so it never ends up inside something.
-    if (clearFloor(mid) && lineOfSight(a, mid, g.doors) && lineOfSight(b, mid, g.doors)) Object.assign(l, mid)
+    if (g.house.clearFloor(mid) && g.house.lineOfSight(a, mid, g.doors) && g.house.lineOfSight(b, mid, g.doors)) Object.assign(l, mid)
   }
 }
 
 // ---- Walking for the kid and the cat ----
 
-function openDoorsNear(g: Game, at: Vec, loud: boolean) {
-  for (const d of HOUSE.doors) {
-    if (g.doors.open[d.id] || (d.extra && !g.doors.extra) || dist(at, nearest(at, d)) > 1.2) continue
-    g.doors.open[d.id] = true
-    emit(g, loud ? 'door' : 'softdoor', at)
+function openDoorsNear(g: Game, at: Vec) {
+  for (const d of g.house.doors) {
+    if (g.doors[d.id] || dist(at, nearest(at, d)) > 1.2) continue
+    g.doors[d.id] = true
+    emit(g, 'door', at)
   }
 }
 
@@ -823,15 +884,14 @@ const turnTo = (m: Mover, want: number, dt: number, rate = 7) => {
 
 /** Heads for a spot, around furniture and through doors. True on arrival. */
 function goTo(g: Game, m: Mover, to: Vec, who: Walker, speed: number, dt: number): boolean {
-  const extra = g.doors.extra
   m.repath -= dt
   let next: Vec | undefined
-  if (clearWalk(m, to, who, extra)) {
+  if (g.house.clearWalk(m, to, who, g.doors)) {
     next = to
     m.path = []
   } else {
-    if (m.repath <= 0 || !m.path.length) { m.path = findPath(m, to, who, extra); m.repath = 0.5 }
-    while (m.path.length > 1 && (dist(m, m.path[0]) < 0.3 || clearWalk(m, m.path[1], who, extra))) m.path.shift()
+    if (m.repath <= 0 || !m.path.length) { m.path = g.house.findPath(m, to, who, g.doors); m.repath = 0.5 }
+    while (m.path.length > 1 && (dist(m, m.path[0]) < 0.3 || g.house.clearWalk(m, m.path[1], who, g.doors))) m.path.shift()
     next = m.path[0]
   }
   if (!next) return true
@@ -842,21 +902,21 @@ function goTo(g: Game, m: Mover, to: Vec, who: Walker, speed: number, dt: number
     m.x += ((next.x - m.x) / d) * stride
     m.z += ((next.z - m.z) / d) * stride
   }
-  openDoorsNear(g, m, who === 'kid')
+  if (who === 'kid') openDoorsNear(g, m)
   return d <= stride && !m.path.length
 }
 
 // ---- The kid ----
 
 /** In the open, not in a hole and not under furniture. */
-const inTheOpen = (p: Player) => p.status === 'free' && !p.gone && p.hole === null && !(hidden(p) && p.crouch)
-export const kidReach = (p: Body) => (p.y > 0.9 ? C.kid.reachHigh : underTable(p) ? C.kid.reachUnder : C.kid.reach)
+const inTheOpen = (g: Game, p: Player) => p.status === 'free' && !p.gone && p.hole === null && !(g.house.hidden(p) && p.crouch)
+export const kidReach = (house: House, p: Body) => (p.y > 0.9 ? C.kid.reachHigh : house.underTable(p) ? C.kid.reachUnder : C.kid.reach)
 function canCatch(g: Game, p: Player): boolean {
-  return inTheOpen(p) && dist(g.kid, p) < kidReach(p)
+  return inTheOpen(g, p) && dist(g.kid, p) < kidReach(g.house, p)
 }
 
 function kidSees(g: Game, p: Player): boolean {
-  if (!inTheOpen(p)) return false
+  if (!inTheOpen(g, p)) return false
   const k = g.kid
   const d = dist(k, p)
   if (k.bored === p.id && k.boredT > g.clock && d > C.kid.feel) return false
@@ -864,7 +924,7 @@ function kidSees(g: Game, p: Player): boolean {
   if (k.mode === 'chase') range = C.kid.sight + 2
   if (p.crouch) range *= C.kid.crouchSight
   range *= byNight(g, C.kid.eyes)
-  if (d > range || !lineOfSight(k, p, g.doors)) return false
+  if (d > range || !g.house.lineOfSight(k, p, g.doors)) return false
   return d < C.kid.feel || facing(k, p) > (k.act === 'working' ? 0.5 : 0.2)
 }
 
@@ -882,7 +942,7 @@ function stepKidPlayer(g: Game, p: Player, input: Input, dt: number) {
   k.pause = Math.max(0, k.pause - dt)
   k.act = 'walking'
   k.chase = null
-  const to = k.pause > 0 ? { x: k.x, z: k.z, speed: 0 } : moveGiant(k, input, k.tired, g.doors.extra, dt)
+  const to = k.pause > 0 ? { x: k.x, z: k.z, speed: 0 } : moveGiant(k, input, k.tired, g.house, dt)
   k.x = p.x = to.x
   k.z = p.z = to.z
   k.yaw = input.yaw
@@ -890,11 +950,11 @@ function stepKidPlayer(g: Game, p: Player, input: Input, dt: number) {
   k.ran = p.moving === 2 ? k.ran + dt : Math.max(0, k.ran - dt * 1.4)
   if (k.ran >= C.kid.wind) k.tired = true
   else if (k.ran <= C.kid.wind * 0.4) k.tired = false
-  openDoorsNear(g, k, true)
+  openDoorsNear(g, k)
   if (g.phase !== 'night') return
-  if (input.pocket >= 0 && k.trapT <= 0 && k.pause <= 0) {
+  if (input.pocket >= 0 && input.pocket < TRAPS.length && k.trapT <= 0 && k.pause <= 0) {
     const at = { x: k.x + Math.sin(k.yaw) * 1.8, z: k.z + Math.cos(k.yaw) * 1.8 }
-    if (lineOfSight(k, at, g.doors) && addTrap(g, TRAPS[input.pocket], at)) { k.trapT = C.trap.playerEvery; emit(g, 'settrap', at) } else emit(g, 'nope', at, p.id)
+    if (g.house.lineOfSight(k, at, g.doors) && addTrap(g, TRAPS[input.pocket], at)) { k.trapT = C.trap.playerEvery; emit(g, 'settrap', at) } else emit(g, 'nope', at, p.id)
   }
   useButton(g, p, input, dt)
 }
@@ -939,12 +999,12 @@ function stepKidComputer(g: Game, dt: number) {
   } else {
     // No work left: he roams the house looking for burglars.
     k.act = 'free'
-    k.goal ??= randomSpot(pick(g, openRooms(g)), g.rng, g.doors.extra)
+    k.goal ??= g.house.randomSpot(pick(g, g.house.rooms), g.rng)
     if (goTo(g, k, k.goal, 'kid', C.kid.walk * 1.15, dt)) { k.goal = null; k.mode = 'look'; k.goal = { x: k.x, z: k.z }; k.search = 1.5 }
   }
   if (k.trapT <= 0 && k.act !== 'working') {
     const at = { x: k.x - Math.sin(k.yaw) * 1.2, z: k.z - Math.cos(k.yaw) * 1.2 }
-    if (addTrap(g, pick(g, TRAPS), at)) { emit(g, 'settrap', at); k.trapT = byNight(g, C.trap.every) * (0.7 + g.rng() * 0.6) } else k.trapT = 2
+    if (addTrap(g, pick(g, TRAPS), at)) { emit(g, 'settrap', at); k.trapT = (byNight(g, C.trap.every) / C.trap.level[g.trapLevel]) * (0.7 + g.rng() * 0.6) } else k.trapT = 2
   }
 }
 
@@ -953,7 +1013,7 @@ export function capture(g: Game, p: Player) {
   dropEverything(g, p)
   emit(g, 'caught', p, p.id)
   const i = g.players.indexOf(p)
-  Object.assign(p, { status: 'caged', cagedAt: g.clock, crouch: false, kx: 0, kz: 0, holdT: 0, y: 0, vy: 0, x: HOUSE.cage.x0 + 0.9 + (i % 4) * 0.9, z: HOUSE.cage.z0 + 1 + (Math.floor(i / 4) % 3) * 0.9 })
+  Object.assign(p, { status: 'caged', cagedAt: g.clock, lock: C.cageTime, crouch: false, kx: 0, kz: 0, holdT: 0, y: 0, vy: 0, x: g.house.cage.x0 + 0.8 + (i % 5) * 0.95, z: g.house.cage.z0 + 0.8 + Math.floor(i / 5) * 1.2 })
   Object.assign(g.kid, { pause: C.kid.pause + C.kid.pausePerExtra * Math.max(0, g.crew - 4), chase: null, goal: null, path: [], search: 0, mode: 'jobs', ran: 0 })
   g.roomVersion++
 }
@@ -961,7 +1021,7 @@ export function capture(g: Game, p: Player) {
 // ---- The cat ----
 
 export function wakeCat(g: Game, prey: string | null) {
-  Object.assign(g.cat, { st: 'waking', t: C.cat.getUp, prey, smell: prey ? C.cat.smell + C.cat.getUp : 0, lost: 0, goal: null, path: [] })
+  Object.assign(g.cat, { st: 'waking', t: C.cat.getUp, prey, smell: prey ? C.cat.smell + C.cat.getUp : 0, lost: 0, unseen: 0, goal: null, path: [], toy: null, forgot: null })
   g.meter = 100
   emit(g, 'wake', g.cat, prey ?? undefined)
 }
@@ -970,11 +1030,20 @@ export function wakeCat(g: Game, prey: string | null) {
 const edible = (p: Player | undefined): p is Player => !!p && p.status === 'free' && !p.gone && p.hole === null && p.stuckBy === null
 
 function catSees(g: Game, p: Player): boolean {
-  if (!edible(p) || (hidden(p) && p.crouch && dist(g.cat, p) > 3)) return false
-  return dist(g.cat, p) < C.cat.sight && lineOfSight(g.cat, p, g.doors, 1.6)
+  if (!edible(p) || (g.house.hidden(p) && p.crouch && dist(g.cat, p) > 3)) return false
+  return dist(g.cat, p) < C.cat.sight && g.house.lineOfSight(g.cat, p, g.doors, 1.6)
 }
 
 export const catReach = (p: Body, deep = 0) => C.cat.bite + (deep ? 0.65 : p.y > 0.3 ? C.cat.pounce : 0)
+
+/** Curls up in its basket, or right here when a closed door is in the way. */
+function catToBed(c: Cat) { Object.assign(c, { st: 'returning', prey: null, forgot: null, toy: null, path: [], repath: 0 }) }
+
+function hunt(g: Game, c: Cat, prey: Player) {
+  if (c.st !== 'hunting') Object.assign(c, { st: 'hunting', t: C.cat.hunt, toy: null, path: [] })
+  Object.assign(c, { prey: prey.id, forgot: null, lost: 0, unseen: 0, goal: { x: prey.x, z: prey.z } })
+  emit(g, 'meow', c, prey.id)
+}
 
 function stepCat(g: Game, dt: number) {
   const c = g.cat
@@ -989,35 +1058,50 @@ function stepCat(g: Game, dt: number) {
     if (c.t <= 0) { c.st = 'hunting'; c.t = C.cat.hunt }
     return
   }
-  if (c.st === 'eating') { if (c.t <= 0) c.st = 'returning'; return }
+  if (c.st === 'eating') { if (c.t <= 0) catToBed(c); return }
   if (c.st === 'returning') {
-    if (goTo(g, c, HOUSE.basket, 'cat', C.cat.stroll, dt)) { c.st = 'asleep'; g.meter = 0; g.quiet = 0; emit(g, 'sleep', c) }
+    if (goTo(g, c, g.house.basket, 'cat', C.cat.stroll, dt)) { c.st = 'asleep'; g.meter = 0; g.quiet = 0; emit(g, 'sleep', c) }
     return
   }
-  if (c.t <= 0) { Object.assign(c, { st: 'returning', prey: null, path: [] }); return }
+  const seen = free(g).filter((p) => catSees(g, p)).sort((a, b) => dist(c, a) - dist(c, b))
+  if (c.st === 'playing') {
+    const toy = lootById(g, c.toy)
+    // Whoever takes the toy, stands on the cat, or is new and close by is more fun than the toy.
+    const thief = toy?.at !== 'floor' ? find(g, toy?.by[0] ?? null) : undefined
+    const other = edible(thief) ? thief : seen.find((p) => dist(c, p) < (p.id === c.forgot ? 1.8 : C.cat.distracted))
+    if (other) return hunt(g, c, other)
+    if (!toy || toy.at !== 'floor' || c.t <= 0) {
+      if (toy?.at === 'floor') { toy.at = 'gone'; g.lootVersion++ }
+      return catToBed(c)
+    }
+    if (dist(c, toy) > 1) goTo(g, c, toy, 'cat', C.cat.speed, dt)
+    else if (Math.floor(g.clock) !== Math.floor(g.clock - dt)) emit(g, 'squeak', c)
+    return
+  }
+  c.unseen = seen.length ? 0 : c.unseen + dt
+  if (c.t <= 0 || c.unseen > C.cat.giveUp) return catToBed(c)
   c.smell -= dt
   let prey = find(g, c.prey)
-  if (prey && (catSees(g, prey) || (c.smell > 0 && edible(prey)))) { c.lost = 0; c.goal = { x: prey.x, z: prey.z } } else {
+  if (prey && (seen.includes(prey) || (c.smell > 0 && edible(prey)))) { c.lost = 0; c.goal = { x: prey.x, z: prey.z } } else {
     c.lost += dt
-    const other = free(g).filter((p) => catSees(g, p)).sort((a, b) => dist(c, a) - dist(c, b))[0]
-    if (other) { prey = other; c.prey = other.id; c.lost = 0; c.goal = { x: other.x, z: other.z }; emit(g, 'meow', c, other.id) }
+    if (seen[0]) { hunt(g, c, seen[0]); prey = seen[0] }
     else if (c.lost > C.cat.lose) { prey = undefined; c.prey = null }
   }
   if (edible(prey) && c.lost === 0) {
     const near = dist(c, prey)
     // A paw reaches a little way under furniture. Crawl to the middle to be safe.
-    const deep = hidden(prey) && prey.crouch ? depthUnder(prey) : 0
-    if (near < catReach(prey, deep) && deep < 0.9 && prey.y < C.cat.jump) return eat(g, prey)
+    const deep = g.house.hidden(prey) && prey.crouch ? g.house.depthUnder(prey) : 0
+    if (near < catReach(prey, deep) && deep < 0.9 && prey.y < C.cat.jump && g.house.lineOfSight(c, prey, g.doors, 1.6)) return eat(g, prey)
   }
   if (c.goal) {
     const chasing = c.lost === 0
     if (goTo(g, c, c.goal, 'cat', chasing ? C.cat.speed : C.cat.stroll * 1.3, dt) && !chasing) c.goal = null
-  } else if (!prey) c.goal = randomSpot(roomAt(c) && g.rng() < 0.6 ? roomAt(c)! : pick(g, openRooms(g)), g.rng, g.doors.extra)
+  } else if (!prey) c.goal = g.house.randomSpot(g.house.roomAt(c) ?? pick(g, g.house.rooms), g.rng)
 }
 
 export function eat(g: Game, p: Player) {
   dropEverything(g, p)
-  Object.assign(p, { status: 'eaten', backIn: C.cat.eatenFor, crouch: false, kx: 0, kz: 0, vy: 0, y: 0, holdT: 0, moving: 0 })
+  Object.assign(p, { status: 'eaten', backIn: C.cat.eatenFor, shaking: false, crouch: false, kx: 0, kz: 0, vy: 0, y: 0, holdT: 0, moving: 0 })
   Object.assign(g.cat, { st: 'eating', t: C.cat.chew, prey: null, goal: null, path: [] })
   g.roomVersion++
   emit(g, 'eaten', g.cat, p.id)
@@ -1026,7 +1110,7 @@ export function eat(g: Game, p: Player) {
 // ---- One tick ----
 
 const seesSack = (g: Game, p: Player) =>
-  p.status === 'free' && p.hole === null && dist(p, HOUSE.sack) < C.sackSight && facing(p, HOUSE.sack) > 0.4 && lineOfSight(p, HOUSE.sack, g.doors, 1.5)
+  p.status === 'free' && p.hole === null && dist(p, g.house.sack) < C.sackSight && facing(p, g.house.sack) > 0.4 && g.house.lineOfSight(p, g.house.sack, g.doors, 1.5)
 
 export function step(g: Game, dt: number) {
   g.clock += dt
@@ -1044,7 +1128,7 @@ export function step(g: Game, dt: number) {
   for (const p of g.players) if (seesSack(g, p)) p.lastSack = sackValue(g)
   const before = g.time
   g.time -= dt
-  if (before > C.momWarning && g.time <= C.momWarning) emit(g, 'mom', HOUSE.window)
+  if (before > C.momWarning && g.time <= C.momWarning) emit(g, 'mom', g.house.window)
   checkNightOver(g)
 }
 
@@ -1058,11 +1142,11 @@ export interface Snap {
   time: number
   meter: number
   kid: { x: number; z: number; yaw: number; act: KidAct; chase: string | null; job: string; work: number; left: number }
-  cat: { x: number; z: number; yaw: number; st: CatState; prey: string | null }
+  cat: { x: number; z: number; yaw: number; st: CatState; prey: string | null; toy: number | null }
   players: SnapPlayer[]
   me: {
     x: number; z: number; y: number; vy: number; crouch: boolean; status: Status; pockets: ({ kind: LootKind; value: number } | null)[]; held: number | null
-    sack: number; target: Target | null; hold: number; hole: number | null; mul: number; stuck: number; backIn: number; trapCd: number; tired: boolean
+    sack: number; target: Target | null; hold: number; hole: number | null; mul: number; home: number | null; shakers: number; stuck: number; backIn: number; trapCd: number; tired: boolean
   }
   doors: boolean[]
   fx: Fx[]
@@ -1078,7 +1162,9 @@ export interface RoomInfo {
   night: number
   nights: number
   quota: number
-  extra: boolean
+  map: MapId
+  mapPick: MapPick
+  trapLevel: TrapLevel
   minPlayers: number
   voice: boolean
   players: { id: string; name: string; color: number; money: number; connected: boolean; status: Status }[]
@@ -1100,16 +1186,16 @@ export function viewFor(g: Game, p: Player): Snap {
     time: Math.max(0, Math.ceil(g.time)),
     meter: Math.round(g.meter),
     kid: { x: round(k.x), z: round(k.z), yaw: round(k.yaw), act: k.act, chase: k.chase, job: j?.label ?? '', work: j ? round(j.done / j.need) : 0, left: jobsLeft(g) },
-    cat: { x: round(c.x), z: round(c.z), yaw: round(c.yaw), st: c.st, prey: c.prey },
+    cat: { x: round(c.x), z: round(c.z), yaw: round(c.yaw), st: c.st, prey: c.prey, toy: c.toy },
     // The kid is not told about burglars in mouse holes.
     players: active(g).filter((q) => q === p || q.hole === null || !isKid).map((q) => ({ id: q.id, x: round(q.x), z: round(q.z), y: round(q.y), yaw: round(q.yaw), crouch: q.crouch, moving: q.moving, status: q.status, talk: round(q.voice), stuck: trapOf(q), hole: q.hole !== null })),
     me: {
       x: isKid ? k.x : p.x, z: isKid ? k.z : p.z, y: p.y, vy: p.vy, crouch: p.crouch, status: p.status, held: p.held, sack: p.lastSack, target: p.target,
       pockets: p.pockets.map((id) => (id === null ? null : { kind: g.loot[id].kind, value: g.loot[id].value })),
       hold: job ? round(job.done / job.need) : p.target?.hold ? round(p.holdT / p.target.hold) : 0,
-      hole: p.hole, mul: isKid ? (k.pause > 0 ? 0 : 1) : p.stuckBy !== null ? 0 : p.slow, stuck: Math.ceil(p.stuck), backIn: Math.ceil(p.status === 'caged' ? C.cageTime - (g.clock - p.cagedAt) : p.backIn), trapCd: Math.ceil(Math.max(0, k.trapT)), tired: k.tired,
+      hole: p.hole, mul: isKid ? (k.pause > 0 ? 0 : 1) : p.stuckBy !== null ? 0 : p.slow, stuck: Math.ceil(p.stuck), backIn: Math.ceil(p.status === 'caged' ? p.lock : p.backIn), home: p.home, shakers: p.status === 'caged' || p.status === 'eaten' ? shakers(g, p.status) : 0, trapCd: Math.ceil(Math.max(0, k.trapT)), tired: k.tired,
     },
-    doors: g.doors.open,
+    doors: g.doors,
     fx: g.fx,
   }
 }

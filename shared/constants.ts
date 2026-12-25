@@ -3,14 +3,14 @@ export const C = {
   tick: 1 / 20,
   minPlayers: 2,
   maxPlayers: 10,
-  extraRoomsAt: 5,
 
   nights: 3, // against the computer. In turns everyone is the kid once, or twice with 2 players
-  nightLength: 300, // until Mom is home
-  shortNight: 210, // with many turns to play
+  shortNight: 0.7, // nights are this much shorter when there are more than five to play
   momWarning: 30,
   windowOpens: 60, // seconds before Mom, or as soon as the quota is in the sack
   quotaPerPlayer: [80, 130, 180],
+  toys: [2, 3, 4], // cat toys, one more for every 4 burglars
+  throwRange: 6,
   smallLootOfQuota: 1.5,
   totalLootOfQuota: 2.5,
   highLoot: 0.25, // share of small loot that lies on table tops
@@ -44,25 +44,26 @@ export const C = {
   holdEscape: 2,
   holdFree: 5,
   cageTime: 60, // then the lock gives way by itself
-  holdPrank: 1,
+  rattleHelps: 1, // each rattling prisoner speeds up everybody's lock by this much
+  holdShake: 1.2, // knocking things off a table from the floor
   holdDisarm: 1.5,
   holdLift: 1.5,
   holeCooldown: 0.9,
 
   // cat: how much the sound fills the cat's meter. kid: how far away the kid hears it.
   noise: {
-    run: { cat: 3, kid: 5.5 }, // per second
-    door: { cat: 4, kid: 10 },
-    land: { cat: 4, kid: 8 },
-    dropSmall: { cat: 5, kid: 9 },
-    dropBig: { cat: 25, kid: 26 },
-    shove: { cat: 10, kid: 12 },
-    free: { cat: 4, kid: 9 }, // per second
-    rattle: { cat: 10, kid: 24 }, // per second
-    voice: { cat: 6, kid: 13 }, // per second at full volume
-    prank: { cat: 40, kid: 30 },
-    snap: { cat: 12, kid: 40 },
-    bell: { cat: 10, kid: 99 },
+    run: { cat: 1.6, kid: 5.5 }, // per second
+    door: { cat: 2, kid: 10 },
+    land: { cat: 2, kid: 8 },
+    dropSmall: { cat: 3, kid: 9 },
+    dropBig: { cat: 18, kid: 26 },
+    shove: { cat: 6, kid: 12 },
+    free: { cat: 2, kid: 9 }, // per second
+    rattle: { cat: 4, kid: 24 }, // per second
+    voice: { cat: 4, kid: 13 }, // per second at full volume
+    prank: { cat: 30, kid: 30 },
+    snap: { cat: 8, kid: 40 },
+    bell: { cat: 6, kid: 99 },
   },
   voiceFloor: 0.15,
   noiseFactorAt10: 0.4,
@@ -89,18 +90,18 @@ export const C = {
     search: 3,
     pause: 6, // proudly admiring a catch
     pausePerExtra: 0.8, // longer for every burglar beyond four
-    chores: [5, 6, 7],
-    extraChores: 2,
     work: 9,
     mess: 12,
     poke: 1.5,
   },
 
   trap: {
-    every: [24, 19, 15], // seconds between the computer kid's traps, per night
+    // For the smallest house at normal difficulty. Scaled by house size and the host's setting.
+    every: [26, 21, 17], // seconds between the computer kid's traps, per night
     playerEvery: 11,
-    atStart: [3, 5, 7],
-    most: [7, 10, 13],
+    atStart: [2, 4, 5],
+    most: [6, 8, 10],
+    level: { few: 0.5, normal: 1, many: 1.8 },
     snapReach: 0.55,
     snapHold: 4,
     honeyReach: 1.35,
@@ -114,18 +115,23 @@ export const C = {
 
   cat: {
     radius: 0.7,
-    speed: 4.6,
-    stroll: 2.6,
-    getUp: 1.2,
-    hunt: 45,
-    sight: 14,
-    smell: 7, // after a mess it knows where the culprit is for this long
-    lose: 5,
+    speed: 4.2,
+    stroll: 2.4,
+    getUp: 1.6,
+    hunt: 60, // at most
+    giveUp: 30, // without seeing anyone it goes back to sleep
+    sight: 12,
+    smell: 5, // after a mess it knows where the culprit is for this long
+    lose: 4,
     bite: 1.5,
     jump: 2, // anything higher is safe from the cat
     pounce: 1.6, // extra reach onto low things
     eatenFor: 120,
+    scratch: 1.5, // each scratching burglar speeds up the way out for everyone inside by this much
     chew: 2.5,
+    play: 30, // with a toy, unless somebody more interesting walks by
+    hearsToy: 18,
+    distracted: 8, // somebody else this close ends the game
   },
 
   voiceRange: 10,
